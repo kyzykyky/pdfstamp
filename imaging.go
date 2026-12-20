@@ -40,7 +40,7 @@ func readImage(path string) (*image.NRGBA, error) {
 		return nil, err
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > 64000000 {
-		return nil, errors.New("изображение больше 64 мегапикселей")
+		return nil, errors.New(tr.imageTooLarge)
 	}
 	im, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
@@ -59,7 +59,7 @@ func readLimit(path string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() || fi.Size() > limit {
-		return nil, errors.New("слишком большой файл или неверный тип файла")
+		return nil, errors.New(tr.invalidFile)
 	}
 	return os.ReadFile(path)
 }
@@ -284,7 +284,7 @@ func trim(im *image.NRGBA) (*image.NRGBA, error) {
 		}
 	}
 	if left > right {
-		return nil, errors.New("нет видимых штрихов, уменьшите удаление фона")
+		return nil, errors.New(tr.noInk)
 	}
 	return resize(im.SubImage(image.Rect(left, top, right+1, bottom+1)), max(r.Dx(), r.Dy())), nil
 }

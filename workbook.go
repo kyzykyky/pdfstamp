@@ -60,8 +60,8 @@ const (
 	maxSheetPages = 1000
 )
 
-var errSheetLimit = errors.New("слишком большой лист для встроенного конвертера. Сократите область печати или используйте офисную программу")
-var errSheetData = errors.New("некорректные данные листа Excel")
+var errSheetLimit = errors.New(tr.sheetLimit)
+var errSheetData = errors.New(tr.invalidSheet)
 
 func validPos(p gridPos) bool {
 	return p.col >= 1 && p.col <= maxSheetCols && p.row >= 1 && p.row <= maxSheetRows
@@ -101,10 +101,10 @@ func convertGo(ctx context.Context, path string, data []byte, mode printMode) (d
 		err = readXLS(ctx, data, emit)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("встроенный конвертер: %w", err)
+		return nil, fmt.Errorf(tr.conversionError, err)
 	}
 	if ed.NumPages() == 0 {
-		return nil, errors.New("нет видимых данных для печати")
+		return nil, errors.New(tr.noPrintableData)
 	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
@@ -299,7 +299,7 @@ func (s *sheetPrint) print(ctx context.Context, ed *cera.Editor, mode printMode)
 	w, h := s.paperSize(mode)
 	aw, ah := w-s.left-s.right, h-s.top-s.bottom
 	if !(aw > 10 && aw <= w && ah > 10 && ah <= h && s.left >= 0 && s.top >= 0 && s.right >= 0 && s.bottom >= 0) {
-		return errors.New("проверьте поля страницы")
+		return errors.New(tr.pageMargins)
 	}
 	k := min(1, aw/x.extent())
 	manual := false

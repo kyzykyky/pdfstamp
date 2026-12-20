@@ -52,7 +52,7 @@ func (u *UI) importPanel(s surface) {
 	s.box(x, y, 668, 440, 18, white)
 	s.box(x+28, y+26, 42, 42, 11, tint)
 	s.ico(x+37, y+35, 24, iPDF, blue)
-	s.label(x+86, y+18, 322, 32, 21, "Импорт Excel", ink, true)
+	s.label(x+86, y+18, 322, 32, 21, tr.importExcel, ink, true)
 	if job.done != nil {
 		s.mid(x+433, y+17, 207, 34, 14, job.office.name(), muted, true)
 	}
@@ -75,7 +75,7 @@ func (u *UI) importPanel(s surface) {
 			u.importing = nil
 			if !job.stopping && res.err == nil {
 				u.setDoc(res.doc)
-				u.notice(fmt.Sprintf("%s   ·   Страниц в PDF — %d. Проверьте разметку перед сохранением.", job.office.name(), res.doc.PDF.NumPages()))
+				u.notice(fmt.Sprintf(tr.converted, job.office.name(), res.doc.PDF.NumPages()))
 			} else if !job.stopping && !errors.Is(res.err, context.Canceled) {
 				u.after = func() { u.fail(res.err) }
 			}
@@ -83,23 +83,23 @@ func (u *UI) importPanel(s surface) {
 			return
 		default:
 		}
-		title := job.office.name() + "   ·   Подготовка PDF…"
+		title := fmt.Sprintf(tr.preparingPDF, job.office.name())
 		if job.stopping {
-			title = "Удаление временных файлов…"
+			title = tr.cleaningUp
 		}
 		s.mid(x+28, y+146, 612, 38, 20, title, ink, true)
-		s.mid(x+28, y+190, 612, 32, 14, "Исходная книга останется без изменений.", muted, false)
+		s.mid(x+28, y+190, 612, 32, 14, tr.workbookUnchanged, muted, false)
 		s.box(x+154, y+256, 360, 5, 2, mild)
 		s.box(x+154+float64(s.Now.UnixMilli()%1500)*.19, y+256, 75, 5, 2, blue)
 		s.Execute(op.InvalidateCmd{At: s.Now.Add(50 * time.Millisecond)})
-		if s.button("cancelExcel", x+254, y+354, 160, 42, "Отмена", nil, enabled(light, !job.stopping)) || back {
+		if s.button("cancelExcel", x+254, y+354, 160, 42, tr.cancel, nil, enabled(light, !job.stopping)) || back {
 			job.stopping = true
 			job.cancel()
 		}
 		return
 	}
 	engines := job.office.available()
-	s.label(x+28, y+101, 110, 34, 14, "Конвертер", ink, true)
+	s.label(x+28, y+101, 110, 34, 14, tr.converter, ink, true)
 	width := min(190.0, 504/float64(len(engines))-6)
 	for i, e := range engines {
 		style := light
@@ -112,16 +112,16 @@ func (u *UI) importPanel(s surface) {
 		}
 	}
 	if len(engines) == 1 {
-		s.label(x+350, y+101, 290, 34, 13, "Работает без офисных программ", muted, false)
+		s.label(x+350, y+101, 290, 34, 13, tr.noOfficeNeeded, muted, false)
 	}
 	options := []struct{ title, line1, line2 string }{
-		{"По ширине A4", "Все столбцы поместятся по ширине.", "Длинная таблица продолжится на следующих страницах."},
-		{"Один лист на A4", "Каждый лист уменьшается до одной страницы.", "При большом числе строк текст может стать мелким."},
-		{"Как в книге", "Сохранить формат бумаги, масштаб и разрывы", "из параметров печати Excel."},
+		{tr.fitWidth, tr.fitWidthHint, tr.fitWidthDetail},
+		{tr.fitPage, tr.fitPageHint, tr.fitPageDetail},
+		{tr.fromWorkbook, tr.fromWorkbookHint, tr.fromWorkbookDetail},
 	}
 	if job.office.engine == builtIn {
-		options[2].line1 = "Учитывать основные настройки печати."
-		options[2].line2 = "Разметка может отличаться от Excel."
+		options[2].line1 = tr.basicPrintSettings
+		options[2].line2 = tr.layoutWarning
 	}
 	for i, opt := range options {
 		top := y + 148 + float64(i)*66
@@ -137,17 +137,17 @@ func (u *UI) importPanel(s surface) {
 	}
 	s.box(x+28, y+354, 612, 1, 0, edge)
 	if job.office.engine == builtIn {
-		s.label(x+28, y+371, 310, 23, 13, "Проверьте суммы и разметку.", ink, true)
-		s.label(x+28, y+393, 310, 23, 13, "Рисунки и диаграммы не переносятся.", muted, false)
+		s.label(x+28, y+371, 310, 23, 13, tr.checkTotals, ink, true)
+		s.label(x+28, y+393, 310, 23, 13, tr.noCharts, muted, false)
 	} else {
-		s.label(x+28, y+374, 294, 42, 13, "Все страницы войдут в один PDF.", green, false)
+		s.label(x+28, y+374, 294, 42, 13, tr.onePDF, green, false)
 	}
-	if s.button("backExcel", x+342, y+374, 110, 42, "Отмена", nil, light) || back {
+	if s.button("backExcel", x+342, y+374, 110, 42, tr.cancel, nil, light) || back {
 		u.importing = nil
 		u.wake()
 		return
 	}
-	if s.button("importExcel", x+464, y+374, 176, 42, "Открыть как PDF", iOpen, primary) || enter {
+	if s.button("importExcel", x+464, y+374, 176, 42, tr.openAsPDF, iOpen, primary) || enter {
 		u.startImport(job)
 	}
 }

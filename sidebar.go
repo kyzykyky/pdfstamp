@@ -26,15 +26,15 @@ type row struct {
 
 func (u *UI) library(s surface) {
 	s.box(0, 0, s.w, s.h, 0, white)
-	s.label(18, 14, 180, 34, 18, "Библиотека", ink, true)
+	s.label(18, 14, 180, 34, 18, tr.library, ink, true)
 	s.box(197, 19, 42, 24, 12, mild)
 	s.mid(197, 19, 42, 24, 12, fmt.Sprint(len(u.assets)), muted, true)
-	if s.button("addAsset", 16, 60, 226, 40, "Добавить изображение", iAdd, primary) {
+	if s.button("addAsset", 16, 60, 226, 40, tr.addImage, iAdd, primary) {
 		u.after = u.addPhoto
 	}
-	s.input(16, 112, 226, 37, &u.search, "Поиск по названию", true)
+	s.input(16, 112, 226, 37, &u.search, tr.searchHint, true)
 	s.ico(18, 164, 18, iSort, muted)
-	if s.button("order", 44, 157, 194, 32, []string{"Сначала недавние", "По названию", "По дате добавления", "По частоте"}[u.order], nil, light) {
+	if s.button("order", 44, 157, 194, 32, []string{tr.recent, tr.byName, tr.byDate, tr.byUsage}[u.order], nil, light) {
 		u.order = (u.order + 1) % 4
 		u.list.Position = layout.Position{}
 	}
@@ -44,11 +44,11 @@ func (u *UI) library(s surface) {
 			y := min(275, s.h-224)
 			s.circle(129, y, 30, mild)
 			s.ico(114, y-15, 30, iPic, muted)
-			s.mid(6, y+40, 246, 26, 14, "Нет изображений", ink, true)
-			s.mid(6, y+70, 246, 22, 12, "Добавьте фото печати", muted, false)
-			s.mid(6, y+89, 246, 22, 12, "или скан подписи", muted, false)
+			s.mid(6, y+40, 246, 26, 14, tr.noImages, ink, true)
+			s.mid(6, y+70, 246, 22, 12, tr.addStampHint, muted, false)
+			s.mid(6, y+89, 246, 22, 12, tr.addSignatureHint, muted, false)
 		} else {
-			s.mid(4, 244, 250, 32, 14, "Ничего не найдено", muted, false)
+			s.mid(4, 244, 250, 32, 14, tr.noMatches, muted, false)
 		}
 	} else {
 		g, t := s.at(0, 202, s.w, s.h-294)
@@ -63,29 +63,29 @@ func (u *UI) library(s surface) {
 		t.Pop()
 	}
 	s.box(15, s.h-90, 228, 1, 0, edge)
-	s.mid(6, s.h-85, 246, 29, 12, "Нажмите или перетащите на лист", muted, false)
-	if s.button("backup", 15, s.h-49, 112, 34, "Экспорт", iSave, enabled(light, len(u.assets) > 0)) {
+	s.mid(6, s.h-85, 246, 29, 12, tr.dragHint, muted, false)
+	if s.button("backup", 15, s.h-49, 112, 34, tr.exportLibrary, iSave, enabled(light, len(u.assets) > 0)) {
 		u.after = func() {
-			path, e := chooseSave("Библиотека.pdfstamp", "pdfstamp")
+			path, e := chooseSave(tr.archiveFilename, "pdfstamp")
 			if u.fail(e) {
 				return
 			}
 			if !u.fail(u.lib.backup(path)) {
-				u.notice("Библиотека сохранена без шифрования")
+				u.notice(tr.backupSaved)
 			}
 		}
 	}
-	if s.button("restore", 133, s.h-49, 110, 34, "Импорт", iImport, light) {
+	if s.button("restore", 133, s.h-49, 110, 34, tr.importLibrary, iImport, light) {
 		u.after = func() {
-			path, e := dialog.File().Filter("PDF Stamp", "pdfstamp").Load()
-			if u.fail(e) || !confirm("Добавить новые изображения из архива? Повторяющиеся печати и подписи будут пропущены.") {
+			path, e := dialog.File().Title(tr.importTitle).Filter("PDF Stamp", "pdfstamp").Load()
+			if u.fail(e) || !confirm(tr.confirmImport) {
 				return
 			}
 			result, e := u.lib.restore(path)
 			if u.fail(e) || (result.added > 0 && u.fail(u.reload())) {
 				return
 			}
-			u.notice(fmt.Sprintf("Новых изображений — %d. Пропущено дубликатов — %d.", result.added, result.skipped))
+			u.notice(fmt.Sprintf(tr.importSummary, result.added, result.skipped))
 		}
 	}
 }
@@ -102,9 +102,9 @@ func (u *UI) assetRow(s surface, a Asset) {
 	s.box(18, 8, 61, 62, 7, white)
 	s.contain(r.thumb, 21, 12, 55, 54)
 	s.label(88, 10, s.w-138, 27, 13, a.Name, ink, true)
-	label := fmt.Sprintf("%.1f мм", a.Width)
+	label := fmt.Sprintf(tr.imageWidth, a.Width)
 	if a.Used != 0 {
-		label += time.Unix(0, a.Used).Format("  ·  02.01")
+		label += time.Unix(0, a.Used).Format(tr.lastUsedDate)
 	}
 	s.label(88, 38, s.w-135, 23, 12, label, muted, false)
 	if s.button("ed"+a.ID, s.w-47, 20, 31, 36, "", iEdit, ghost) {
@@ -168,7 +168,7 @@ func logicalPoint(pos image.Point, dp float64) point {
 	return point{float64(pos.X) / dp, float64(pos.Y) / dp}
 }
 func (u *UI) addPhoto() {
-	path, e := dialog.File().Title("Выберите изображение").Filter("Изображения", "jpg", "jpeg", "png", "bmp", "tiff", "tif", "webp").Load()
+	path, e := dialog.File().Title(tr.chooseImage).Filter(tr.imageFilter, "jpg", "jpeg", "png", "bmp", "tiff", "tif", "webp").Load()
 	if u.fail(e) {
 		return
 	}

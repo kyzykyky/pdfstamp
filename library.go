@@ -87,10 +87,10 @@ func putMeta(tx *bolt.Tx, a Asset) error {
 func (l *Library) save(a Asset, img image.Image) (Asset, error) {
 	a.Name = strings.TrimSpace(a.Name)
 	if a.Name == "" || len([]rune(a.Name)) > 100 {
-		return a, errors.New("задайте название от 1 до 100 символов")
+		return a, errors.New(tr.invalidName)
 	}
 	if a.Width < 1 || a.Width > 500 {
-		return a, errors.New("ширина должна быть от 1 до 500 мм")
+		return a, errors.New(tr.invalidWidth)
 	}
 	data, err := encodePNG(img)
 	if err != nil {
@@ -228,7 +228,7 @@ type pictureKey struct {
 func importPicture(data []byte) (pictureKey, image.Image, error) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width > 2400 || cfg.Height > 2400 {
-		return pictureKey{}, nil, errors.New("неверный формат или размер изображения")
+		return pictureKey{}, nil, errors.New(tr.invalidImage)
 	}
 	im, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -253,7 +253,7 @@ func (l *Library) restore(path string) (importResult, error) {
 	}
 	var p pack
 	if json.Unmarshal(data, &p) != nil || p.Version != 1 || len(p.Items) == 0 {
-		return importResult{}, errors.New("пустой или повреждённый архив")
+		return importResult{}, errors.New(tr.damagedArchive)
 	}
 	var result importResult
 	err = l.db.Update(func(tx *bolt.Tx) error {
@@ -261,7 +261,7 @@ func (l *Library) restore(path string) (importResult, error) {
 		if err := tx.Bucket(pictures).ForEach(func(_, data []byte) error {
 			key, _, err := importPicture(data)
 			if err != nil {
-				return fmt.Errorf("не удалось проверить изображение в библиотеке: %w", err)
+				return fmt.Errorf(tr.verifyImage, err)
 			}
 			seen[key] = struct{}{}
 			return nil
@@ -270,7 +270,7 @@ func (l *Library) restore(path string) (importResult, error) {
 		}
 		for _, a := range p.Items {
 			if a.Width < 1 || a.Width > 500 || len([]rune(a.Name)) > 100 || strings.TrimSpace(a.Name) == "" {
-				return errors.New("неверные данные архива")
+				return errors.New(tr.invalidArchive)
 			}
 			key, im, e := importPicture(a.PNG)
 			if e != nil {

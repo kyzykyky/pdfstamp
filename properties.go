@@ -37,14 +37,14 @@ func (u *UI) inspector(s surface) {
 	v := d.current()
 	p := &u.props
 	s.box(0, 0, s.w, s.h, 0, white)
-	s.label(16, 10, 200, 33, 17, "Свойства", ink, true)
+	s.label(16, 10, 200, 33, 17, tr.properties, ink, true)
 	if v == nil {
 		p.valid = false
 		sz, _ := d.size(d.Page)
-		s.label(16, 64, 202, 26, 13, "Размер листа", muted, false)
-		s.label(16, 90, 202, 30, 16, fmt.Sprintf("%.1f × %.1f мм", sz.X/pt, sz.Y/pt), ink, true)
+		s.label(16, 64, 202, 26, 13, tr.pageSize, muted, false)
+		s.label(16, 90, 202, 30, 16, fmt.Sprintf(tr.pageDimensions, sz.X/pt, sz.Y/pt), ink, true)
 		s.box(16, 142, 198, 1, 0, edge)
-		lines := []string{"Выберите объект на листе", "или добавьте изображение", "из библиотеки.", "", "Углы меняют размер.", "Верхний маркер вращает.", "", "Для точного поворота", "удерживайте Shift."}
+		lines := []string{tr.selectHint, tr.orAddHint, tr.fromLibraryHint, "", tr.resizeHint, tr.rotateHint, "", tr.preciseHint, tr.shiftHint}
 		for i, l := range lines {
 			s.label(16, 165+float64(i)*22, 202, 21, 13, l, muted, false)
 		}
@@ -65,7 +65,7 @@ func (u *UI) inspector(s surface) {
 	}
 	idx := -1
 	delta := 0.0
-	for i, l := range []string{"Ширина, мм", "Угол, °", "Видимость, %", "Центр X, мм", "Центр Y, мм"} {
+	for i, l := range []string{tr.width, tr.angle, tr.opacity, tr.centerX, tr.centerY} {
 		y := 83 + float64(i)*45
 		s.label(13, y, 90, 32, 12, l, muted, false)
 		s.input(100, y, 65, 32, &p.fields[i], "", false)
@@ -78,12 +78,12 @@ func (u *UI) inspector(s surface) {
 			delta = step[i]
 		}
 	}
-	if s.button("apply", 14, 311, 202, 34, "Применить", iCheck, chosen) || idx >= 0 || enter {
+	if s.button("apply", 14, 311, 202, 34, tr.apply, iCheck, chosen) || idx >= 0 || enter {
 		vals := [5]float64{}
 		for i := range vals {
 			n, err := number(p.fields[i].Text())
 			if err != nil {
-				u.notice("Проверьте значения свойств")
+				u.notice(tr.invalidProperties)
 				return
 			}
 			vals[i] = n
@@ -114,7 +114,7 @@ func (u *UI) inspector(s surface) {
 		s.Execute(key.FocusCmd{})
 		u.wake()
 	}
-	s.label(14, 355, 114, 34, 13, "На страницу", muted, false)
+	s.label(14, 355, 114, 34, 13, tr.moveToPage, muted, false)
 	n := d.Page
 	if s.button("movePrev", 122, 355, 31, 32, "", iPrev, enabled(light, d.Page > 0)) {
 		n--
@@ -132,16 +132,16 @@ func (u *UI) inspector(s surface) {
 			d.record(before)
 		}
 	}
-	if s.button("front", 14, 400, 98, 33, "Выше", iFront, light) {
+	if s.button("front", 14, 400, 98, 33, tr.bringForward, iFront, light) {
 		d.layer(true)
 	}
-	if s.button("back", 118, 400, 98, 33, "Ниже", iBack, light) {
+	if s.button("back", 118, 400, 98, 33, tr.sendBack, iBack, light) {
 		d.layer(false)
 	}
-	if s.button("duplicate", 14, 442, 202, 33, "Дублировать", iCopy, light) {
+	if s.button("duplicate", 14, 442, 202, 33, tr.duplicate, iCopy, light) {
 		u.duplicate(*v)
 	}
-	if s.button("delete", 14, 483, 202, 33, "Убрать с листа", iDelete, alert) {
+	if s.button("delete", 14, 483, 202, 33, tr.removeFromPage, iDelete, alert) {
 		d.del()
 	}
 }

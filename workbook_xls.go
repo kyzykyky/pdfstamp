@@ -19,7 +19,7 @@ import (
 // BIFF8 (Excel 97–2003). Only the Workbook stream is read. Other OLE
 // streams, VBA, external references and formula programs are never executed.
 func readXLS(ctx context.Context, data []byte, emit func(*sheetPrint) error) error {
-	bad := errors.New("поддерживается XLS формата Excel 97–2003 без пароля. Попробуйте сохранить книгу в XLSX")
+	bad := errors.New(tr.xlsFormat)
 	ole, err := mscfb.New(bytes.NewReader(data))
 	if err != nil {
 		return bad
@@ -183,7 +183,7 @@ func printBIFF(ctx context.Context, data []byte, emit func(*sheetPrint) error) e
 		}
 		switch id {
 		case 0x002f:
-			return errors.New("XLS защищён паролем")
+			return errors.New(tr.xlsProtected)
 		case 0x0085: // BOUNDSHEET
 			if len(b) < 8 || len(offsets) >= 1024 {
 				return errSheetData
@@ -199,7 +199,7 @@ func printBIFF(ctx context.Context, data []byte, emit func(*sheetPrint) error) e
 		case 0x0018: // Built-in Print_Area, single ptgArea3d
 			if len(b) >= 16 && u16(b)&0x20 != 0 && b[3] == 1 && b[15] == 6 {
 				if len(b) < 27 || u16(b[4:]) != 11 || b[16]&0x3f != 0x3b {
-					return errors.New("сложная область печати XLS. Используйте офисную программу")
+					return errors.New(tr.xlsPrintArea)
 				}
 				areas[u16(b[8:])-1] = biffArea(b[19:])
 			}
@@ -452,7 +452,7 @@ func (book *biffBook) sheet(ctx context.Context, s *sheetPrint, data []byte) err
 				}
 				cell, err := book.cell(&r, id, pos, b[4+stride*j:])
 				if err != nil {
-					return fmt.Errorf("XLS, строка %d, столбец %d: %w", row, col+j, err)
+					return fmt.Errorf(tr.xlsCellError, row, col+j, err)
 				}
 				s.cells = append(s.cells, cell)
 			}
@@ -506,7 +506,7 @@ func (book *biffBook) cell(r *biffReader, id int, pos gridPos, raw []byte) (shee
 				c.text = strconv.FormatBool(b[2] != 0)
 			case 3: // cached empty result
 			default:
-				return c, errors.New("ошибка сохранённого результата формулы")
+				return c, errors.New(tr.formulaResult)
 			}
 		} else {
 			num, c.number = biffFloat(b), true

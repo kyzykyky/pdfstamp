@@ -82,10 +82,10 @@ func loadPDF(path string) (*Document, error) {
 func parsePDF(path string, data []byte) (*Document, error) {
 	pdf, err := cera.Open(data)
 	if err != nil {
-		return nil, fmt.Errorf("не удалось прочитать PDF: %w", err)
+		return nil, fmt.Errorf(tr.readPDF, err)
 	}
 	if pdf.NumPages() == 0 {
-		return nil, errors.New("в файле нет страниц")
+		return nil, errors.New(tr.noPages)
 	}
 	d := &Document{PDF: pdf, Path: path, signed: len(pdf.Signatures()) > 0, snapshot: snapshot{Selected: -1}}
 	_, err = d.size(0)
@@ -98,7 +98,7 @@ func (d *Document) size(n int) (point, error) {
 	}
 	w, h := p.Size()
 	if !(w > 0 && h > 0 && w < 1e7 && h < 1e7) {
-		return point{}, errors.New("некорректный размер страницы")
+		return point{}, errors.New(tr.invalidPageSize)
 	}
 	return point{w, h}, nil
 }
@@ -194,19 +194,33 @@ func (d *Document) canExport() bool {
 }
 func (d *Document) savePDF(path string, current bool) error {
 	if len(d.Items) == 0 && !isWorkbook(d.Path) {
-		return errors.New("сначала разместите изображение")
+		return errors.New(tr.placeImageFirst)
 	}
 	if sameFile(path, d.Path) {
-		return errors.New("выберите новое имя, исходный файл защищён от перезаписи")
+		return errors.New(tr.protectOriginal)
 	}
 	if d.signed {
-		return errors.New("документ уже подписан цифровой подписью. Откройте неподписанную копию")
+		return errors.New(tr.signedDocument)
 	}
+	data, err := d.pdfBytes(current)
+	if err != nil {
+		return err
+	}
+	if err := writeSafe(path, data); err != nil {
+		return err
+	}
+	if !current || d.PDF.NumPages() == 1 {
+		d.saved = slices.Clone(d.Items)
+	}
+	return nil
+}
+
+func (d *Document) pdfBytes(current bool) ([]byte, error) {
 	editor := d.PDF.Edit()
 	if current {
 		editor = cera.NewEditor()
 		if err := editor.ImportPages(0, d.PDF, cera.EditPage{Index: d.Page, Fields: true}); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	imgs := make(map[*image.NRGBA]*cera.CanvasImage)
@@ -231,24 +245,18 @@ func (d *Document) savePDF(path string, current bool) error {
 			c.Restore()
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	var out bytes.Buffer
 	if err := editor.Save(&out); err != nil {
-		return err
+		return nil, err
 	}
 	check, err := cera.Open(out.Bytes())
 	if err != nil || check.NumPages() != editor.NumPages() {
-		return errors.New("ошибка проверки экспортированного PDF")
+		return nil, errors.New(tr.verifyPDF)
 	}
-	if err := writeSafe(path, out.Bytes()); err != nil {
-		return err
-	}
-	if !current || d.PDF.NumPages() == 1 {
-		d.saved = slices.Clone(d.Items)
-	}
-	return nil
+	return out.Bytes(), nil
 }
 func sameFile(a, b string) bool {
 	x, e := os.Stat(a)

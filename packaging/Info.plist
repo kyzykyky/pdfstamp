@@ -5,10 +5,16 @@
 <key>CFBundleExecutable</key><string>PDFStamp</string>
 <key>CFBundleName</key><string>PDF Stamp</string>
 <key>CFBundleDisplayName</key><string>PDF Stamp</string>
+<key>CFBundleDevelopmentRegion</key><string>ru</string>
+<key>CFBundleLocalizations</key>
+<array>
+  <string>ru</string>
+  <string>en</string>
+</array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIdentifier</key><string>local.pdfstamp.editor</string>
-<key>CFBundleVersion</key><string>6</string>
-<key>CFBundleShortVersionString</key><string>0.4.1</string>
+<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>0.4.2</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>

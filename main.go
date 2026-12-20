@@ -51,6 +51,8 @@ type UI struct {
 	expires       time.Time
 	after         func()
 	props         properties
+	tour          *tutorial
+	spot          *tourSpot // only set on the read-only tutorial scene
 }
 
 func smoke() bool { return len(os.Args) == 2 && os.Args[1] == "--smoke-test" }
@@ -68,6 +70,15 @@ func main() {
 	}()
 	app.Main()
 }
+func newUI() *UI {
+	u := &UI{theme: material.NewTheme(), buttons: make(map[string]*widget.Clickable)}
+	u.list.Axis = layout.Vertical
+	u.theme.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	u.theme.ContrastBg = blue
+	u.theme.Fg = ink
+	return u
+}
+
 func run() error {
 	path, e := storagePath()
 	if e != nil {
@@ -83,14 +94,11 @@ func run() error {
 	}
 	lib, e := openLibrary(path)
 	if e != nil {
-		return fmt.Errorf("библиотека недоступна (%s). Закройте другие окна PDF Stamp. %w", path, e)
+		return fmt.Errorf(tr.libraryUnavailable, path, e)
 	}
 	defer lib.db.Close()
-	u := &UI{win: new(app.Window), lib: lib, theme: material.NewTheme(), buttons: make(map[string]*widget.Clickable)}
-	u.list.Axis = layout.Vertical
-	u.theme.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
-	u.theme.ContrastBg = blue
-	u.theme.Fg = ink
+	u := newUI()
+	u.win, u.lib = new(app.Window), lib
 	if err := u.reload(); err != nil {
 		return err
 	}
@@ -103,6 +111,11 @@ func run() error {
 			u.open(os.Args[1])
 		}
 	}
+	if !smoke() && (len(os.Args) < 2 || os.Args[1] != "--demo") {
+		if dir, err := os.UserConfigDir(); err == nil {
+			u.offerTour(filepath.Join(dir, "PDFStamp"))
+		}
+	}
 	var ops op.Ops
 	frames := 0
 	for {
@@ -112,7 +125,7 @@ func run() error {
 		case app.DestroyEvent:
 			return ev.Err
 		case *app.ClosingEvent:
-			if (u.doc.dirty() || u.edit != nil) && !confirm("Закрыть PDF Stamp без сохранения изменений?") {
+			if (u.doc.dirty() || u.edit != nil) && !confirm(tr.confirmClose) {
 				ev.Abort()
 			}
 		case app.FrameEvent:
@@ -124,7 +137,7 @@ func run() error {
 			if smoke() {
 				frames++
 				if u.doc == nil || u.view.paper.Size().X < 1 || len(u.doc.Items) != 2 {
-					return errors.New("не удалось отобразить учебный PDF")
+					return errors.New(tr.demoFailed)
 				}
 				if frames >= 2 {
 					u.win.Perform(system.ActionClose)
@@ -192,12 +205,12 @@ func (u *UI) setDoc(d *Document) {
 	}
 }
 func (u *UI) open(path string) {
-	if u.doc.dirty() && !confirm("Открыть другой документ без сохранения текущих изменений?") {
+	if u.doc.dirty() && !confirm(tr.confirmOpen) {
 		return
 	}
 	if path == "" {
 		var err error
-		path, err = dialog.File().Title("Открыть PDF или Excel").Filter("PDF и Excel", "pdf", "xlsx", "xls").Filter("PDF", "pdf").Filter("Excel", "xlsx", "xls").Load()
+		path, err = dialog.File().Title(tr.openDocument).Filter(tr.documentFilter, "pdf", "xlsx", "xls").Filter("PDF", "pdf").Filter("Excel", "xlsx", "xls").Load()
 		if u.fail(err) {
 			return
 		}
@@ -216,18 +229,18 @@ func (u *UI) open(path string) {
 		return
 	}
 	if d.signed {
-		dialog.Message("В этом PDF есть цифровая подпись. Экспорт отключён.").Title("PDF Stamp").Info()
+		dialog.Message("%s", tr.signedPDF).Title("PDF Stamp").Info()
 	}
 	u.setDoc(d)
 }
 func chooseSave(name, ext string) (string, error) {
-	path, e := dialog.File().Filter(strings.ToUpper(ext), ext).Title("Сохранить копию").SetStartFile(name).Save()
+	path, e := dialog.File().Filter(strings.ToUpper(ext), ext).Title(tr.saveCopy).SetStartFile(name).Save()
 	if e != nil {
 		return "", e
 	}
 	if !strings.EqualFold(filepath.Ext(path), "."+ext) {
 		path += "." + ext
-		if _, e := os.Stat(path); e == nil && !confirm("Заменить существующий файл "+filepath.Base(path)+"?") {
+		if _, e := os.Stat(path); e == nil && !confirm(fmt.Sprintf(tr.confirmReplace, filepath.Base(path))) {
 			return "", dialog.ErrCancelled
 		}
 	}
@@ -242,19 +255,19 @@ func (u *UI) save(current bool) {
 	name := filepath.Base(u.doc.Path)
 	name = strings.TrimSuffix(name, filepath.Ext(name))
 	if current {
-		name += fmt.Sprintf("_стр_%d", u.doc.Page+1)
+		name += fmt.Sprintf(tr.pageSuffix, u.doc.Page+1)
 	} else if len(u.doc.Items) > 0 {
-		name += "_с_отметками"
+		name += tr.markedSuffix
 	}
 	path, e := chooseSave(name+".pdf", "pdf")
 	if u.fail(e) || u.fail(u.doc.savePDF(path, current)) {
 		return
 	}
-	u.notice("Сохранено   ·   " + path)
+	u.notice(fmt.Sprintf(tr.saved, path))
 }
 func (u *UI) insert(a Asset, pos *point) {
 	if u.doc == nil {
-		u.notice("Сначала откройте PDF или Excel")
+		u.notice(tr.openFirst)
 		return
 	}
 	im, e := u.lib.load(a.ID)
@@ -282,11 +295,11 @@ func (u *UI) insert(a Asset, pos *point) {
 	if !u.fail(u.lib.used(a.ID)) {
 		u.fail(u.reload())
 	}
-	u.notice("Добавлено   ·   " + a.Name)
+	u.notice(fmt.Sprintf(tr.added, a.Name))
 }
 func (u *UI) demo() {
 	b, _ := samples.ReadFile("examples/invoice.pdf")
-	d, e := parsePDF("Пример.pdf", b)
+	d, e := parsePDF(tr.demoFilename, b)
 	if u.fail(e) {
 		return
 	}
@@ -295,7 +308,7 @@ func (u *UI) demo() {
 		file, name        string
 		x, y, mm, degrees float64
 	}{
-		{"signature", "Росчерк", 232, 612, 47, 3}, {"stamp", "Учебная печать", 456, 621, 40, -12},
+		{"signature", tr.demoSignature, 232, 612, 47, 3}, {"stamp", tr.demoStamp, 456, 621, 40, -12},
 	} {
 		data, _ := samples.ReadFile("examples/" + p.file + ".jpg")
 		im, _, e := image.Decode(bytes.NewReader(data))
@@ -309,9 +322,17 @@ func (u *UI) demo() {
 		d.place(Placement{Name: p.name, Img: clean, Pos: point{p.x, p.y}, W: p.mm * pt, Angle: p.degrees, Opacity: 1})
 	}
 	d.saved = d.copyState().Items
-	u.notice("Учебный пример   ·   Двигайте объекты и пробуйте поворот")
+	u.notice(tr.demoHint)
 }
 func (u *UI) frame(s surface) {
+	if u.tour != nil {
+		u.tour.layout(s)
+		return
+	}
+	u.workspace(s)
+}
+
+func (u *UI) workspace(s surface) {
 	s.box(0, 0, s.w, s.h, 0, mild)
 	if u.importing != nil {
 		u.importPanel(s)
@@ -327,8 +348,11 @@ func (u *UI) frame(s surface) {
 	s.box(20, 14, 36, 36, 10, mint)
 	s.ico(27, 21, 22, iPen, dark)
 	s.label(66, 0, 152, 64, 20, "PDF Stamp", white, true)
-	if s.button("open", 236, 14, 147, 36, "Открыть файл", iOpen, inverse) {
+	if s.button("open", 236, 14, 147, 36, tr.openFile, iOpen, inverse) {
 		u.after = func() { u.open("") }
+	}
+	if s.button("tutorial", s.w-426, 14, 128, 36, tr.tour, iSchool, inverse) {
+		u.after = func() { u.tour = &tutorial{} }
 	}
 	saveStyle := darkOff
 	if d != nil {
@@ -336,7 +360,7 @@ func (u *UI) frame(s surface) {
 		if d.dirty() {
 			name += "  •"
 		}
-		s.label(402, 0, s.w-710, 64, 14, name, white, false)
+		s.label(402, 0, s.w-842, 64, 14, name, white, false)
 		if d.canExport() {
 			saveStyle = accent
 		}
@@ -347,7 +371,7 @@ func (u *UI) frame(s surface) {
 			d.undo(true)
 		}
 	}
-	if s.button("save", s.w-184, 14, 164, 36, "Сохранить PDF", iSave, saveStyle) {
+	if s.button("save", s.w-184, 14, 164, 36, tr.savePDF, iSave, saveStyle) {
 		u.after = u.export
 	}
 	left := 258.0
@@ -372,11 +396,14 @@ func (u *UI) frame(s surface) {
 		u.inspector(props)
 		t.Pop()
 	}
+	if u.spot != nil { // The tutorial has its own navigation and hints.
+		return
+	}
 	s.box(0, s.h-32, s.w, 32, 0, white)
 	s.box(0, s.h-32, s.w, 1, 0, edge)
-	msg := "Локальная библиотека   ·   " + filepath.Dir(u.lib.path)
-	if d != nil {
-		msg = "Стрелки — сдвиг    ·    Ctrl + колесо — масштаб    ·    Delete — убрать с листа"
+	msg := tr.shortcuts
+	if d == nil {
+		msg = fmt.Sprintf(tr.localLibrary, filepath.Dir(u.lib.path))
 	}
 	fg := muted
 	if s.Now.Before(u.expires) && u.status != "" {
@@ -386,11 +413,11 @@ func (u *UI) frame(s surface) {
 	}
 	s.label(16, s.h-32, s.w-225, 32, 12, msg, fg, false)
 	if d.canExport() && d.PDF.NumPages() > 1 {
-		if s.button("savePage", s.w-205, s.h-30, 190, 28, "Сохранить страницу", iSave, chosen) {
+		if s.button("savePage", s.w-205, s.h-30, 190, 28, tr.savePage, iSave, chosen) {
 			u.after = u.exportPage
 		}
 	} else if d != nil {
-		s.txt(s.w-180, s.h-32, 162, 32, 12, fmt.Sprintf("На всех листах: %d", len(d.Items)), muted, false, text.End)
+		s.txt(s.w-180, s.h-32, 162, 32, 12, fmt.Sprintf(tr.totalItems, len(d.Items)), muted, false, text.End)
 	}
 	if a := u.dragAsset; a != nil {
 		p := u.dragPoint.sub(logicalPoint(s.offset, s.dp))
@@ -431,15 +458,15 @@ func (u *UI) welcome(s surface) {
 	s.circle(x+34, y-25, 29, tint)
 	s.circle(x+34, y-25, 23, blue)
 	s.ico(x+21, y-38, 26, iCheck, white)
-	s.mid(8, y+32, s.w-16, 45, 25, "Печати и подписи на PDF", ink, true)
-	s.mid(8, y+82, s.w-16, 26, 15, "Откройте PDF или Excel и выберите изображение в библиотеке.", muted, false)
-	if s.button("start", x-171, y+140, 155, 44, "Открыть файл", iOpen, primary) {
+	s.mid(8, y+32, s.w-16, 45, 25, tr.welcome, ink, true)
+	s.mid(8, y+82, s.w-16, 26, 15, tr.welcomeHint, muted, false)
+	if s.button("start", x-171, y+140, 155, 44, tr.openFile, iOpen, primary) {
 		u.after = func() { u.open("") }
 	}
-	if s.button("demo", x-4, y+140, 175, 44, "Открыть пример", iPDF, light) {
+	if s.button("demo", x-4, y+140, 175, 44, tr.openExample, iPDF, light) {
 		u.after = u.demo
 	}
-	s.mid(8, y+218, s.w-16, 22, 12, "Файлы обрабатываются на этом компьютере", green, false)
+	s.mid(8, y+218, s.w-16, 22, 12, tr.localProcessing, green, false)
 }
 func (u *UI) keys(s surface) {
 	d := u.doc

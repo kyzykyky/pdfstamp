@@ -44,7 +44,7 @@ func (e converter) name() string {
 	case libreCalc:
 		return "LibreOffice Calc"
 	default:
-		return "Встроенный (Go)"
+		return tr.builtIn
 	}
 }
 
@@ -83,7 +83,7 @@ func selectOffice(native nativeConverter, paths []string, override string) (offi
 		}
 	}
 	if override != "" && choice.calc == "" {
-		return officeChoice{}, errors.New("проверьте путь к LibreOffice в PDFSTAMP_SOFFICE")
+		return officeChoice{}, errors.New(tr.officePath)
 	}
 	choice.engine = choice.available()[0]
 	if override != "" {
@@ -121,7 +121,7 @@ func convertWorkbook(parent context.Context, path string, mode printMode) (*Docu
 
 func (o officeChoice) convert(parent context.Context, path string, mode printMode) (*Document, error) {
 	if !isWorkbook(path) || mode < fitWidth || mode > fromWorkbook {
-		return nil, errors.New("ожидался файл XLS или XLSX")
+		return nil, errors.New(tr.expectedWorkbook)
 	}
 	if err := parent.Err(); err != nil {
 		return nil, err
@@ -152,7 +152,7 @@ func (o officeChoice) convert(parent context.Context, path string, mode printMod
 	if o.engine == msExcel {
 		if name == "book.xlsx" {
 			if _, err = prepareWorkbook(ctx, data, fromWorkbook); err != nil {
-				return nil, fmt.Errorf("не удалось прочитать XLSX: %w", err)
+				return nil, fmt.Errorf(tr.readXLSX, err)
 			}
 		}
 		if err = os.WriteFile(filepath.Join(tmp, name), data, 0600); err != nil {
@@ -160,13 +160,13 @@ func (o officeChoice) convert(parent context.Context, path string, mode printMod
 		}
 		pdf, err := o.native(ctx, tmp, name, mode)
 		if ctx.Err() == context.DeadlineExceeded {
-			return nil, errors.New("Microsoft Excel не завершил импорт за две минуты")
+			return nil, errors.New(tr.excelTimeout)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if err != nil {
-			return nil, fmt.Errorf("Microsoft Excel: %w. Попробуйте другой конвертер в окне импорта", err)
+			return nil, fmt.Errorf(tr.excelFailure, err)
 		}
 		d, err := parsePDF(path, pdf)
 		if err == nil && mode == fitWidth {
@@ -197,17 +197,17 @@ func convertCalc(ctx context.Context, tmp, path, name, exe string, data []byte, 
 		cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp, "TMPDIR="+tmp)
 		err := runOffice(ctx, cmd)
 		if ctx.Err() == context.DeadlineExceeded {
-			return nil, errors.New("импорт Excel превысил 2 минуты. Уменьшите область печати в книге")
+			return nil, errors.New(tr.importTimeout)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if err != nil {
-			return nil, fmt.Errorf("ошибка запуска LibreOffice Calc: %w", err)
+			return nil, fmt.Errorf(tr.launchCalc, err)
 		}
 		dest := filepath.Join(tmp, out)
 		if _, err := os.Stat(dest); os.IsNotExist(err) {
-			return nil, errors.New("LibreOffice не создал файл. Проверьте формат книги, пароль и область печати")
+			return nil, errors.New(tr.calcNoOutput)
 		}
 		return readLimit(dest, limit)
 	}
@@ -224,7 +224,7 @@ func convertCalc(ctx context.Context, tmp, path, name, exe string, data []byte, 
 	if name == "book.xlsx" {
 		data, err = prepareWorkbook(ctx, data, mode)
 		if err != nil {
-			return nil, fmt.Errorf("не удалось подготовить XLSX. Проверьте файл и защиту паролем: %w", err)
+			return nil, fmt.Errorf(tr.prepareXLSX, err)
 		}
 	}
 	if err = os.WriteFile(filepath.Join(tmp, name), data, 0600); err != nil {

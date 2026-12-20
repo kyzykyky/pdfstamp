@@ -21,11 +21,11 @@ func prepareWorkbook(ctx context.Context, src []byte, mode printMode) ([]byte, e
 	}
 	var total uint64
 	if len(r.File) > 12000 {
-		return nil, errors.New("слишком много частей в XLSX")
+		return nil, errors.New(tr.tooManyParts)
 	}
 	for _, part := range r.File {
 		if part.UncompressedSize64 > 512<<20-total {
-			return nil, errors.New("распакованный XLSX превышает 512 МиБ")
+			return nil, errors.New(tr.xlsxTooLarge)
 		}
 		total += part.UncompressedSize64
 	}
@@ -47,7 +47,7 @@ func prepareWorkbook(ctx context.Context, src []byte, mode printMode) ([]byte, e
 			continue
 		}
 		if part.UncompressedSize64 > 128<<20 {
-			return nil, errors.New("лист больше 128 МиБ. Попробуйте режим «Как в книге»")
+			return nil, errors.New(tr.sheetTooLarge)
 		}
 		f, err := part.Open()
 		if err != nil {
@@ -72,7 +72,7 @@ func prepareWorkbook(ctx context.Context, src []byte, mode printMode) ([]byte, e
 		count++
 	}
 	if count == 0 {
-		return nil, errors.New("нет обычных листов. Попробуйте режим «Как в книге»")
+		return nil, errors.New(tr.noWorksheets)
 	}
 	if err = w.Close(); err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func pageLayout(ctx context.Context, data []byte, mode printMode) ([]byte, error
 		case xml.StartElement:
 			if depth == 0 {
 				if root || t.Name.Local != "worksheet" {
-					return nil, errors.New("неизвестный тип листа")
+					return nil, errors.New(tr.unknownSheet)
 				}
 				if t.Name.Space != "" {
 					pre = t.Name.Space + ":"
@@ -172,7 +172,7 @@ func pageLayout(ctx context.Context, data []byte, mode printMode) ([]byte, error
 			stack = append(stack, t.Name)
 		case xml.EndElement:
 			if depth == 0 || stack[depth-1] != t.Name {
-				return nil, errors.New("ошибка структуры XML")
+				return nil, errors.New(tr.invalidXML)
 			}
 			stack = stack[:depth-1]
 			if depth == replaceDepth {
@@ -190,7 +190,7 @@ func pageLayout(ctx context.Context, data []byte, mode printMode) ([]byte, error
 		}
 	}
 	if !root || len(stack) != 0 || !setup || !props {
-		return nil, errors.New("лист не содержит данных")
+		return nil, errors.New(tr.emptySheet)
 	}
 	out.Write(data[copied:])
 	return out.Bytes(), nil

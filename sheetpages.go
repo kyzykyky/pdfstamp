@@ -19,7 +19,7 @@ func onePagePerSheet(ctx context.Context, d *Document) (*Document, error) {
 		return d, nil
 	}
 	var starts []int
-	invalid := errors.New("LibreOffice не указал границы листов. Выберите «По ширине A4»")
+	invalid := errors.New(tr.calcBounds)
 	for _, mark := range d.PDF.Outline() {
 		if mark.Target == nil || mark.Target.External {
 			return nil, invalid

@@ -96,7 +96,7 @@ func (u *UI) canvas(s surface) {
 		k := max(1.4, target*1.16)
 		im, e := d.render(d.Page, k)
 		if e != nil {
-			g.mid(8, 90, g.w-16, 60, 14, "Ошибка просмотра PDF: "+e.Error(), danger, false)
+			g.mid(8, 90, g.w-16, 60, 14, fmt.Sprintf(tr.previewError, e), danger, false)
 			return
 		}
 		v.paper = paint.NewImageOp(im)
@@ -119,6 +119,9 @@ func (u *UI) drawItem(s surface, p Placement, selection bool) {
 	v := &u.view
 	at := v.origin.add(p.Pos.mul(v.scale))
 	sz := p.size().mul(v.scale)
+	if selection && s.ui.spot != nil {
+		s.tourPlacement(at, p, v.scale)
+	}
 	tr := f32.AffineId().Rotate(f32.Point{}, float32(p.Angle*rad)).Offset(f32.Pt(float32(at.X*s.dp), float32(at.Y*s.dp)))
 	defer op.Affine(tr).Push(s.Ops).Pop()
 	x, y := sz.X*.5, sz.Y*.5

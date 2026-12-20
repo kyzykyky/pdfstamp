@@ -61,7 +61,7 @@ func (p *photoEditor) update() {
 func (p *photoEditor) save(u *UI, insert bool) {
 	width, e := number(p.width.Text())
 	if e != nil || width < 1 || width > 500 {
-		p.msg = "Укажите ширину от 1 до 500 мм"
+		p.msg = tr.enterWidth
 		return
 	}
 	img, e := trim(p.preview)
@@ -82,7 +82,7 @@ func (p *photoEditor) save(u *UI, insert bool) {
 	}
 	u.search.SetText("")
 	u.edit = nil
-	u.notice("Сохранено в библиотеке   ·   " + a.Name)
+	u.notice(fmt.Sprintf(tr.savedToLibrary, a.Name))
 	if insert && u.doc != nil {
 		u.insert(a, nil)
 	}
@@ -95,37 +95,38 @@ func (p *photoEditor) layout(s surface) {
 		return
 	}
 	s.box(0, 0, s.w, 64, 0, dark)
-	if s.button("cancel", 16, 13, 113, 38, "Назад", iPrev, inverse) {
+	if s.button("cancel", 16, 13, 113, 38, tr.back, iPrev, inverse) {
 		u.edit = nil
 		return
 	}
-	title := "Новое изображение"
+	title := tr.newImage
 	if p.meta.ID != "" {
-		title = "Настройка изображения"
+		title = tr.editImage
 	}
 	s.label(151, 0, 305, 64, 17, title, white, true)
-	if s.button("keep", s.w-453, 13, 208, 38, "В библиотеку", iCheck, inverse) {
+	if s.button("keep", s.w-453, 13, 208, 38, tr.saveToLibrary, iCheck, inverse) {
 		u.after = func() { p.save(u, false) }
 	}
 	ready := accent
 	if u.doc == nil {
 		ready = darkOff
 	}
-	if s.button("paste", s.w-231, 13, 215, 38, "Сохранить и вставить", iAdd, ready) {
+	if s.button("paste", s.w-231, 13, 215, 38, tr.saveAndInsert, iAdd, ready) {
 		u.after = func() { p.save(u, true) }
 	}
 	x, w := s.w-314, 274.0
 	s.box(x-20, 64, 334, s.h-64, 0, white)
-	s.label(x, 78, w, 23, 13, "Название", muted, true)
-	s.input(x, 106, w, 37, &p.name, "Например, Синяя печать", false)
-	s.label(x, 157, 175, 35, 13, "Ширина на листе, мм", ink, false)
+	s.label(x, 78, w, 23, 13, tr.name, muted, true)
+	s.tourTarget("imageName", x, 104, w, 41)
+	s.input(x, 106, w, 37, &p.name, tr.nameHint, false)
+	s.label(x, 157, 175, 35, 13, tr.pageWidth, ink, false)
 	s.input(x+179, 157, w-179, 35, &p.width, "40", false)
 	s.box(x, 211, w, 1, 0, edge)
-	s.label(x, 222, w, 30, 17, "Обработка", ink, true)
-	if s.button("clean", x, 262, 134, 34, "Убрать фон", nil, sel(!p.raw)) {
+	s.label(x, 222, w, 30, 17, tr.processing, ink, true)
+	if s.button("clean", x, 262, 158, 34, tr.removeBackground, nil, sel(!p.raw)) {
 		p.raw = false
 	}
-	if s.button("raw", x+140, 262, 134, 34, "Как есть", nil, sel(p.raw)) {
+	if s.button("raw", x+164, 262, 110, 34, tr.asIs, nil, sel(p.raw)) {
 		p.raw = true
 	}
 	for i, item := range []struct {
@@ -133,9 +134,12 @@ func (p *photoEditor) layout(s surface) {
 		v       *widget.Float
 		display int
 	}{
-		{"Удаление фона", &p.clean, int(p.clean.Value*80 + .5)}, {"Удаление точек", &p.noise, int(p.noise.Value*16 + .5)}, {"Насыщенность", &p.strength, 50 + int(p.strength.Value*150+.5)},
+		{tr.backgroundRemoval, &p.clean, int(p.clean.Value*80 + .5)}, {tr.removeSpecks, &p.noise, int(p.noise.Value*16 + .5)}, {tr.saturation, &p.strength, 50 + int(p.strength.Value*150+.5)},
 	} {
 		y := 312 + float64(i)*63
+		if item.v == &p.strength {
+			s.tourTarget("contrast", x, y, w, 50)
+		}
 		s.label(x, y, 193, 23, 13, item.name, ink, false)
 		s.mid(x+202, y, 72, 23, 13, fmt.Sprint(item.display), blue, true)
 		g := s
@@ -144,17 +148,17 @@ func (p *photoEditor) layout(s surface) {
 		}
 		g.slider(x, y+24, w, item.v)
 	}
-	if s.button("ink", x, 499, w, 33, []string{"Чернила · Все цвета", "Чернила · Только синие", "Чернила · Чёрные"}[p.tone], nil, chosen) {
+	if s.button("ink", x, 499, w, 33, []string{tr.allInk, tr.blueInk, tr.blackInk}[p.tone], nil, chosen) {
 		p.tone = (p.tone + 1) % 3
 		p.raw = false
 	}
 	p.update()
-	if s.button("reset", x, 539, w, 32, "Восстановить исходное", iReset, light) {
+	if s.button("reset", x, 539, w, 32, tr.reset, iReset, light) {
 		p.reset()
 		p.update()
 	}
 	if p.meta.ID != "" {
-		if s.button("png", x, 578, 128, 32, "В PNG", iSave, light) {
+		if s.button("png", x, 578, 128, 32, tr.exportPNG, iSave, light) {
 			u.after = func() {
 				clean, e := trim(p.preview)
 				if u.fail(e) {
@@ -166,43 +170,51 @@ func (p *photoEditor) layout(s surface) {
 				}
 				out, e := chooseSave("image.png", "png")
 				if !u.fail(e) && !u.fail(writeSafe(out, data)) {
-					p.msg = "PNG сохранён"
+					p.msg = tr.pngSaved
 				}
 			}
 		}
-		if s.button("drop", x+137, 578, 137, 32, "Удалить", iDelete, alert) {
+		if s.button("drop", x+137, 578, 137, 32, tr.deleteImage, iDelete, alert) {
 			u.after = func() {
-				if confirm("Удалить «"+p.meta.Name+"» из библиотеки? Уже размещённые копии останутся на листах.") && !u.fail(u.lib.remove(p.meta.ID)) {
+				if confirm(fmt.Sprintf(tr.confirmDelete, p.meta.Name)) && !u.fail(u.lib.remove(p.meta.ID)) {
 					u.edit = nil
 					u.fail(u.reload())
-					u.notice("Изображение удалено из библиотеки")
+					u.notice(tr.imageDeleted)
 				}
 			}
 		}
 	}
 	s.box(0, 64, x-20, s.h-64, 0, desk)
-	if s.button("crop", 18, 80, 130, 34, "Обрезка", iCrop, sel(!p.eraseMode)) {
+	if s.button("crop", 18, 80, 130, 34, tr.crop, iCrop, sel(!p.eraseMode)) {
 		p.eraseMode = false
 	}
-	if s.button("eraser", 156, 80, 114, 34, "Ластик", iPen, sel(p.eraseMode)) {
+	if s.button("eraser", 156, 80, 114, 34, tr.eraser, iPen, sel(p.eraseMode)) {
 		p.eraseMode = true
 		p.showOrig = false
 	}
-	if s.button("compare", x-200, 80, 160, 34, map[bool]string{true: "Результат", false: "Оригинал"}[p.showOrig], iPic, light) {
+	if s.button("compare", x-200, 80, 160, 34, map[bool]string{true: tr.result, false: tr.original}[p.showOrig], iPic, light) {
 		p.showOrig = !p.showOrig
 	}
-	g, t := s.at(20, 132, x-60, s.h-224)
+	previewWidth := x - 60
+	if s.ui.spot != nil {
+		// Leave room for the tutorial card without covering the preview.
+		previewWidth -= tourCardWidth + 12
+	}
+	g, t := s.at(20, 132, previewWidth, s.h-224)
 	p.workarea(g)
 	t.Pop()
-	tip := "Выделите нужную область мышью. Пустые поля обрежутся при сохранении."
+	if s.ui.spot != nil {
+		return
+	}
+	tip := tr.cropHint
 	if p.eraseMode {
-		tip = "Проведите по лишним фрагментам. Ластик меняет и исходник в редакторе."
+		tip = tr.eraseHint
 	}
 	s.mid(16, s.h-78, x-52, 27, 13, tip, ink, false)
 	if p.msg != "" {
 		s.mid(12, s.h-48, x-44, 34, 14, p.msg, danger, true)
 	} else {
-		s.mid(16, s.h-48, x-52, 26, 12, "Шахматный фон показывает прозрачные области", muted, false)
+		s.mid(16, s.h-48, x-52, 26, 12, tr.transparencyHint, muted, false)
 	}
 }
 func sel(on bool) int {

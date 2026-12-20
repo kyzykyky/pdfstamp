@@ -71,6 +71,8 @@ var (
 	iImport = icon(icons.FileFileUpload)
 	iCrop   = icon(icons.ImageCrop)
 	iPen    = icon(icons.EditorModeEdit)
+	iSchool = icon(icons.SocialSchool)
+	iTouch  = icon(icons.ActionTouchApp)
 )
 
 type surface struct {
@@ -181,6 +183,7 @@ const (
 )
 
 func (s surface) button(id string, x, y, w, h float64, str string, ic *widget.Icon, style int) bool {
+	s.tourTarget(id, x, y, w, h)
 	g, t := s.at(x, y, w, h)
 	defer t.Pop()
 	b := s.ui.buttons[id]

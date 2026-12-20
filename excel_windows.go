@@ -47,7 +47,7 @@ func runExcel(ctx context.Context, dir, name string, mode printMode) ([]byte, er
 	started := time.Now()
 	instance, err := oleutil.CreateObject("Excel.Application")
 	if err != nil {
-		return nil, fmt.Errorf("не удалось запустить Excel. Проверьте установку и активацию Office. %w", err)
+		return nil, fmt.Errorf(tr.launchExcel, err)
 	}
 	defer instance.Release()
 	disp, err := instance.QueryInterface(ole.IID_IDispatch)
@@ -61,7 +61,7 @@ func runExcel(ctx context.Context, dir, name string, mode printMode) ([]byte, er
 		return nil, err
 	}
 	if user != 0 {
-		return nil, errors.New("не удалось создать отдельный экземпляр Excel")
+		return nil, errors.New(tr.newExcel)
 	}
 	proc, err := excelProcess(app, started)
 	if err != nil {
@@ -109,13 +109,13 @@ func excelProcess(app comObject, started time.Time) (windows.Handle, error) {
 	var created, exit, kernel, cpu windows.Filetime
 	if err = windows.GetProcessTimes(proc, &created, &exit, &kernel, &cpu); err != nil || created.Nanoseconds() < started.UnixNano() {
 		windows.CloseHandle(proc)
-		return 0, errors.New("не удалось подтвердить запуск отдельного процесса Excel")
+		return 0, errors.New(tr.verifyExcel)
 	}
 	var path [windows.MAX_PATH]uint16
 	size := uint32(len(path))
 	if err = windows.QueryFullProcessImageName(proc, 0, &path[0], &size); err != nil || !strings.EqualFold(filepath.Base(windows.UTF16ToString(path[:])), "excel.exe") {
 		windows.CloseHandle(proc)
-		return 0, errors.New("не удалось определить экземпляр Excel")
+		return 0, errors.New(tr.identifyExcel)
 	}
 	return proc, nil
 }
@@ -153,7 +153,7 @@ func (c comObject) child(name string, args ...any) (automation, error) {
 		return comObject{d}, nil
 	} // transfer reference to child
 	v.Clear()
-	return nil, fmt.Errorf("Excel не вернул объект %s", name)
+	return nil, fmt.Errorf(tr.missingObject, name)
 }
 func (c comObject) number(name string) (int, error) {
 	v, err := c.invoke(name, ole.DISPATCH_PROPERTYGET)
@@ -165,7 +165,7 @@ func (c comObject) number(name string) (int, error) {
 	case ole.VT_BOOL, ole.VT_I4, ole.VT_INT, ole.VT_I2, ole.VT_UI4, ole.VT_I8:
 		return int(v.Val), nil
 	}
-	return 0, fmt.Errorf("неизвестный формат свойства %s", name)
+	return 0, fmt.Errorf(tr.unknownProperty, name)
 }
 func (c comObject) set(name string, arg any) error {
 	v, err := c.invoke(name, ole.DISPATCH_PROPERTYPUT, arg)
@@ -203,7 +203,7 @@ func printExcel(ctx context.Context, app automation, dir, name string, mode prin
 	}
 	book, err := books.child("Open", filepath.Join(dir, name), 0, true, 1, "", "", true)
 	if err != nil {
-		return nil, fmt.Errorf("не удалось открыть книгу. Проверьте формат и пароль. %w", err)
+		return nil, fmt.Errorf(tr.openWorkbook, err)
 	}
 	defer book.release()
 	defer book.call("Close", false)
@@ -234,14 +234,14 @@ func printExcel(ctx context.Context, app automation, dir, name string, mode prin
 		ok, err := setExcelPage(sheet, mode)
 		sheet.release()
 		if err != nil {
-			return nil, fmt.Errorf("лист %d. Проверьте доступность формата A4 или выберите «Как в книге». %w", i, err)
+			return nil, fmt.Errorf(tr.a4Unavailable, i, err)
 		}
 		if ok {
 			visible = append(visible, i)
 		}
 	}
 	if len(visible) == 0 {
-		return nil, errors.New("нет видимых листов для печати")
+		return nil, errors.New(tr.noVisibleSheets)
 	}
 	pdf, err := excelPDF(book, dir)
 	if err != nil || mode != fitPage {
@@ -277,7 +277,7 @@ func printExcel(ctx context.Context, app automation, dir, name string, mode prin
 		}
 		pages += sub.PDF.NumPages()
 		if pages >= doc.PDF.NumPages() {
-			return nil, errors.New("не удалось определить границы листов. Выберите «По ширине A4»")
+			return nil, errors.New(tr.sheetBounds)
 		}
 		starts = append(starts, pages)
 	}
@@ -296,7 +296,7 @@ func excelPDF(obj automation, dir string) ([]byte, error) {
 	defer os.Remove(path)
 	// xlTypePDF, xlQualityStandard, no document properties, respect print areas.
 	if err := obj.call("ExportAsFixedFormat", 0, path, 0, false, false); err != nil {
-		return nil, fmt.Errorf("не удалось создать PDF. %w", err)
+		return nil, fmt.Errorf(tr.createPDF, err)
 	}
 	return readLimit(path, 256<<20)
 }

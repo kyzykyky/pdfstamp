@@ -125,12 +125,12 @@ func readXLSX(ctx context.Context, data []byte, emit func(*sheetPrint) error) er
 		}
 		name, ref, ok := strings.Cut(def.RefersTo, "!")
 		if !ok {
-			return errors.New("не удалось определить область печати")
+			return errors.New(tr.missingPrintArea)
 		}
 		name = strings.ReplaceAll(strings.Trim(name, "'"), "''", "'")
 		area, err := parseSheetRange(ref)
 		if err != nil {
-			return errors.New("для встроенной печати нужна одна прямоугольная область на листе")
+			return errors.New(tr.rectangularArea)
 		}
 		areas[name] = area
 	}
@@ -156,7 +156,7 @@ func readXLSX(ctx context.Context, data []byte, emit func(*sheetPrint) error) er
 		}
 		name, ok := parts[sheet.ID]
 		if !ok {
-			return errors.New("в книге есть лист, для печати которого нужна офисная программа")
+			return errors.New(tr.officeRequired)
 		}
 		var info xmlSheetLayout
 		if err := part(name, &info); err != nil {
@@ -376,7 +376,7 @@ func (info *xmlSheetLayout) readCells(ctx context.Context, s *sheetPrint, book *
 			if value {
 				var err error
 				if c.Type == "e" {
-					return fmt.Errorf("ошибка в ячейке %s. Проверьте формулы в книге", ref)
+					return fmt.Errorf(tr.cellError, ref)
 				}
 				if c.Formula != nil && c.Value == "" {
 					cell.text, err = book.CalcCellValue(name, ref)
@@ -384,7 +384,7 @@ func (info *xmlSheetLayout) readCells(ctx context.Context, s *sheetPrint, book *
 						cell.number = true
 					}
 					if err != nil {
-						return fmt.Errorf("не удалось вычислить %s. Пересчитайте книгу в Excel или LibreOffice", ref)
+						return fmt.Errorf(tr.calculateCell, ref)
 					}
 				} else {
 					cell.text, err = book.GetCellValue(name, ref)
