@@ -14,7 +14,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/widget/material"
-	"github.com/sqweek/dialog"
 	"image"
 )
 
@@ -66,26 +65,24 @@ func (u *UI) library(s surface) {
 	s.mid(6, s.h-85, 246, 29, 12, tr.dragHint, muted, false)
 	if s.button("backup", 15, s.h-49, 112, 34, tr.exportLibrary, iSave, enabled(light, len(u.assets) > 0)) {
 		u.after = func() {
-			path, e := chooseSave(tr.archiveFilename, "pdfstamp")
-			if u.fail(e) {
-				return
-			}
-			if !u.fail(u.lib.backup(path)) {
-				u.notice(tr.backupSaved)
-			}
+			u.chooseSave(tr.archiveFilename, "pdfstamp", func(path string) {
+				if !u.fail(u.lib.backup(path)) {
+					u.notice(tr.backupSaved)
+				}
+			})
 		}
 	}
 	if s.button("restore", 133, s.h-49, 110, 34, tr.importLibrary, iImport, light) {
 		u.after = func() {
-			path, e := dialog.File().Title(tr.importTitle).Filter("PDF Stamp", "pdfstamp").Load()
-			if u.fail(e) || !confirm(tr.confirmImport) {
-				return
-			}
-			result, e := u.lib.restore(path)
-			if u.fail(e) || (result.added > 0 && u.fail(u.reload())) {
-				return
-			}
-			u.notice(fmt.Sprintf(tr.importSummary, result.added, result.skipped))
+			u.pick(tr.importTitle, "pdfstamp", "", func(path string) {
+				u.ask(tr.confirmImport, tr.importLibrary, func() {
+					result, e := u.lib.restore(path)
+					if u.fail(e) || (result.added > 0 && u.fail(u.reload())) {
+						return
+					}
+					u.notice(fmt.Sprintf(tr.importSummary, result.added, result.skipped))
+				})
+			})
 		}
 	}
 }
@@ -168,10 +165,9 @@ func logicalPoint(pos image.Point, dp float64) point {
 	return point{float64(pos.X) / dp, float64(pos.Y) / dp}
 }
 func (u *UI) addPhoto() {
-	path, e := dialog.File().Title(tr.chooseImage).Filter(tr.imageFilter, "jpg", "jpeg", "png", "bmp", "tiff", "tif", "webp").Load()
-	if u.fail(e) {
-		return
-	}
+	u.pick(tr.chooseImage, imageFormats, "", u.loadPhoto)
+}
+func (u *UI) loadPhoto(path string) {
 	im, e := readImage(path)
 	if u.fail(e) {
 		return

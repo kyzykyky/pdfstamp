@@ -24,6 +24,8 @@ type photoEditor struct {
 	raw, showOrig, eraseMode, drag bool
 	start, last                    point
 	msg                            string
+	history                        photoHistory
+	held                           pointer.ID
 }
 
 func newPhoto(a Asset, im *image.NRGBA) *photoEditor {
@@ -89,9 +91,7 @@ func (p *photoEditor) save(u *UI, insert bool) {
 }
 func (p *photoEditor) layout(s surface) {
 	u := s.ui
-	if ev, ok := s.Event(key.Filter{Name: key.NameEscape}); ok && ev.(key.Event).State == key.Press {
-		u.edit = nil
-		u.wake()
+	if p.keys(s) {
 		return
 	}
 	s.box(0, 0, s.w, 64, 0, dark)
@@ -103,7 +103,14 @@ func (p *photoEditor) layout(s surface) {
 	if p.meta.ID != "" {
 		title = tr.editImage
 	}
-	s.label(151, 0, 305, 64, 17, title, white, true)
+	s.label(151, 0, s.w-750, 64, 17, title, white, true)
+	u.shortcutButton(s, s.w-592)
+	h := &p.history
+	s.historyButtons("image", s.w-547, len(h.past) > 0, len(h.future) > 0, p.undo)
+	if u.spot == nil {
+		before := p.state()
+		defer func() { p.recordEdit(before) }()
+	}
 	if s.button("keep", s.w-453, 13, 208, 38, tr.saveToLibrary, iCheck, inverse) {
 		u.after = func() { p.save(u, false) }
 	}
@@ -168,19 +175,22 @@ func (p *photoEditor) layout(s surface) {
 				if u.fail(e) {
 					return
 				}
-				out, e := chooseSave("image.png", "png")
-				if !u.fail(e) && !u.fail(writeSafe(out, data)) {
-					p.msg = tr.pngSaved
-				}
+				u.chooseSave("image.png", "png", func(out string) {
+					if !u.fail(writeSafe(out, data)) {
+						p.msg = tr.pngSaved
+					}
+				})
 			}
 		}
 		if s.button("drop", x+137, 578, 137, 32, tr.deleteImage, iDelete, alert) {
 			u.after = func() {
-				if confirm(fmt.Sprintf(tr.confirmDelete, p.meta.Name)) && !u.fail(u.lib.remove(p.meta.ID)) {
-					u.edit = nil
-					u.fail(u.reload())
-					u.notice(tr.imageDeleted)
-				}
+				u.ask(fmt.Sprintf(tr.confirmDelete, p.meta.Name), tr.deleteImage, func() {
+					if !u.fail(u.lib.remove(p.meta.ID)) {
+						u.edit = nil
+						u.fail(u.reload())
+						u.notice(tr.imageDeleted)
+					}
+				})
 			}
 		}
 	}
@@ -250,14 +260,25 @@ func (p *photoEditor) workarea(s surface) {
 			break
 		}
 		e := ev.(pointer.Event)
+		if p.drag && e.Kind != pointer.Cancel && (p.held != e.PointerID || e.Kind == pointer.Press) {
+			continue
+		}
 		pt := s.pointerAt(e).sub(base).mul(1 / k)
 		pt.X = clamp(pt.X, 0, size.X)
 		pt.Y = clamp(pt.Y, 0, size.Y)
 		if e.Kind == pointer.Cancel {
-			p.drag = false
+			if p.drag {
+				p.cancelDrag()
+			}
 			continue
 		}
 		if e.Kind == pointer.Press {
+			before := p.state()
+			p.history.pending = &before
+			p.held = e.PointerID
+			if p.eraseMode {
+				p.src = resize(p.src, 2400)
+			}
 			p.start = pt
 			p.last = pt
 			p.drag = true
@@ -283,7 +304,10 @@ func (p *photoEditor) workarea(s surface) {
 		p.last = pt
 		if e.Kind == pointer.Release {
 			p.drag = false
-			if !p.eraseMode {
+			if p.eraseMode {
+				p.preview = nil
+				p.update()
+			} else {
 				crop := image.Rect(int(p.start.X), int(p.start.Y), int(pt.X), int(pt.Y)).Intersect(p.src.Rect)
 				if crop.Dx() >= 8 && crop.Dy() >= 8 {
 					p.src = resize(p.src.SubImage(crop), 2400)

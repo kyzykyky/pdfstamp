@@ -2,6 +2,28 @@ package main
 
 // Both catalogs use the same fields. User content never passes through translation.
 type catalog struct {
+	dropOne, dropBusy, dropInvalid                                                                   string
+	errorTitle                                                                                       string
+	confirmTitle                                                                                     string
+	replaceFile                                                                                      string
+	saveFile                                                                                         string
+	homeDir                                                                                          string
+	downloadsDir                                                                                     string
+	desktopDir                                                                                       string
+	docsDir                                                                                          string
+	fileName                                                                                         string
+	folderName                                                                                       string
+	makeFolder                                                                                       string
+	folderPath                                                                                       string
+	emptyFolder                                                                                      string
+	readingDir                                                                                       string
+	badName                                                                                          string
+	formats                                                                                          string
+	goPath                                                                                           string
+	exitApp                                                                                          string
+	unsavedChanges, discardExit, keepEditing                                                         string
+	bothEditors                                                                                      string
+	undo, redo, cut, copyItem, paste, move, zoom, wheel, arrows, cancelDrag, documentKeys, photoKeys string
 	// Workspace
 	libraryUnavailable, confirmClose, demoFailed, confirmOpen, openDocument   string
 	documentFilter, signedPDF, saveCopy, confirmReplace, pageSuffix           string
@@ -18,7 +40,7 @@ type catalog struct {
 	// Properties
 	properties, pageSize, pageDimensions, selectHint, orAddHint, fromLibraryHint string
 	resizeHint, rotateHint, preciseHint, shiftHint, width, angle, opacity        string
-	centerX, centerY, apply, invalidProperties, moveToPage, bringForward         string
+	centerX, centerY, invalidProperties, moveToPage, bringForward                string
 	sendBack, duplicate, removeFromPage                                          string
 
 	// Image editor

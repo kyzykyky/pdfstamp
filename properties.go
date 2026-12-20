@@ -8,9 +8,12 @@ import (
 )
 
 type properties struct {
-	fields [5]widget.Editor
-	last   Placement
-	valid  bool
+	fields   [5]widget.Editor
+	last     Placement
+	valid    bool
+	editing  *widget.Editor
+	base     Placement
+	recorded bool
 }
 
 func (p *properties) typing(s surface) bool {
@@ -29,9 +32,47 @@ func (p *properties) sync(v Placement) {
 		ed.MaxLen = 8
 		ed.SetText(fmt.Sprintf("%.1f", val))
 	}
+	p.editing = nil
 	p.last = v
 	p.valid = true
 }
+func (p *properties) change(d *Document, i int, n float64) {
+	v := d.current()
+	if p.editing != &p.fields[i] {
+		p.base = *v
+		p.editing = &p.fields[i]
+		p.recorded = false
+	}
+	// Recompute from the original geometry. Typing an intermediate number
+	// near the edge of a page must not permanently move the object.
+	next := p.base
+	switch i {
+	case 0:
+		next.W = math.Round(n*1000) / 1000 * pt
+	case 1:
+		next.Angle = n
+	case 2:
+		next.Opacity = n / 100
+	case 3:
+		next.Pos.X = n * pt
+	case 4:
+		next.Pos.Y = n * pt
+	}
+	size, _ := d.size(d.Page)
+	next.fit(size)
+	if next != *v {
+		if !p.recorded {
+			before := d.copyState()
+			*v = next
+			d.record(before)
+			p.recorded = true
+		} else {
+			*v = next
+		}
+		p.last = next
+	}
+}
+
 func (u *UI) inspector(s surface) {
 	d := u.doc
 	v := d.current()
@@ -51,7 +92,7 @@ func (u *UI) inspector(s surface) {
 		return
 	}
 	s.label(16, 45, 201, 24, 14, v.Name, blue, true)
-	if !p.valid || p.last != *v {
+	if !p.valid || p.last != *v || (p.editing != nil && !s.Focused(p.editing)) {
 		p.sync(*v)
 	}
 	step := []float64{1, 1, 5, .5, .5}
@@ -68,7 +109,19 @@ func (u *UI) inspector(s surface) {
 	for i, l := range []string{tr.width, tr.angle, tr.opacity, tr.centerX, tr.centerY} {
 		y := 83 + float64(i)*45
 		s.label(13, y, 90, 32, 12, l, muted, false)
-		s.input(100, y, 65, 32, &p.fields[i], "", false)
+		ed := &p.fields[i]
+		old := ed.Text()
+		s.input(100, y, 65, 32, ed, "", false)
+		if ed.Text() != old {
+			if n, err := number(ed.Text()); err == nil {
+				p.change(d, i, n)
+				u.wake()
+			} else if p.editing != ed {
+				p.editing = ed
+				p.base = *v
+				p.recorded = false
+			}
+		}
 		if s.button(fmt.Sprintf("dec%d", i), 168, y, 24, 32, "", iMinus, light) {
 			idx = i
 			delta = -step[i]
@@ -78,49 +131,31 @@ func (u *UI) inspector(s surface) {
 			delta = step[i]
 		}
 	}
-	if s.button("apply", 14, 311, 202, 34, tr.apply, iCheck, chosen) || idx >= 0 || enter {
-		vals := [5]float64{}
-		for i := range vals {
-			n, err := number(p.fields[i].Text())
+	if idx >= 0 || enter {
+		if idx >= 0 {
+			n, err := number(p.fields[idx].Text())
 			if err != nil {
 				u.notice(tr.invalidProperties)
-				return
+			} else {
+				p.editing = nil
+				p.change(d, idx, n+delta)
 			}
-			vals[i] = n
-			if i == idx {
-				vals[i] += delta
+		} else if p.editing != nil {
+			if _, err := number(p.editing.Text()); err != nil {
+				u.notice(tr.invalidProperties)
 			}
 		}
-		before := d.copyState()
-		if idx < 0 || idx == 0 {
-			v.W = math.Round(vals[0]*1000) / 1000 * pt
-		}
-		if idx < 0 || idx == 1 {
-			v.Angle = vals[1]
-		}
-		if idx < 0 || idx == 2 {
-			v.Opacity = vals[2] / 100
-		}
-		if idx < 0 || idx == 3 {
-			v.Pos.X = vals[3] * pt
-		}
-		if idx < 0 || idx == 4 {
-			v.Pos.Y = vals[4] * pt
-		}
-		size, _ := d.size(d.Page)
-		v.fit(size)
-		d.record(before)
 		p.sync(*v)
 		s.Execute(key.FocusCmd{})
 		u.wake()
 	}
-	s.label(14, 355, 114, 34, 13, tr.moveToPage, muted, false)
+	s.label(14, 311, 114, 34, 13, tr.moveToPage, muted, false)
 	n := d.Page
-	if s.button("movePrev", 122, 355, 31, 32, "", iPrev, enabled(light, d.Page > 0)) {
+	if s.button("movePrev", 122, 311, 31, 32, "", iPrev, enabled(light, d.Page > 0)) {
 		n--
 	}
-	s.mid(154, 355, 31, 32, 13, fmt.Sprint(d.Page+1), ink, true)
-	if s.button("moveNext", 186, 355, 31, 32, "", iNext, enabled(light, d.Page+1 < d.PDF.NumPages())) {
+	s.mid(154, 311, 31, 32, 13, fmt.Sprint(d.Page+1), ink, true)
+	if s.button("moveNext", 186, 311, 31, 32, "", iNext, enabled(light, d.Page+1 < d.PDF.NumPages())) {
 		n++
 	}
 	if n != d.Page {
@@ -132,16 +167,16 @@ func (u *UI) inspector(s surface) {
 			d.record(before)
 		}
 	}
-	if s.button("front", 14, 400, 98, 33, tr.bringForward, iFront, light) {
+	if s.button("front", 14, 356, 98, 33, tr.bringForward, iFront, light) {
 		d.layer(true)
 	}
-	if s.button("back", 118, 400, 98, 33, tr.sendBack, iBack, light) {
+	if s.button("back", 118, 356, 98, 33, tr.sendBack, iBack, light) {
 		d.layer(false)
 	}
-	if s.button("duplicate", 14, 442, 202, 33, tr.duplicate, iCopy, light) {
+	if s.button("duplicate", 14, 398, 202, 33, tr.duplicate, iCopy, light) {
 		u.duplicate(*v)
 	}
-	if s.button("delete", 14, 483, 202, 33, tr.removeFromPage, iDelete, alert) {
+	if s.button("delete", 14, 439, 202, 33, tr.removeFromPage, iDelete, alert) {
 		d.del()
 	}
 }

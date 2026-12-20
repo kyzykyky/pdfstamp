@@ -15,7 +15,6 @@ import (
 	"gioui.org/text"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
-	"github.com/sqweek/dialog"
 	"image"
 	"image/png"
 	"os"
@@ -30,6 +29,9 @@ var samples embed.FS
 
 type UI struct {
 	win           *app.Window
+	config        app.Config
+	drops         chan string
+	detachDrop    func()
 	mousePosition func() (image.Point, bool)
 	theme         *material.Theme
 	lib           *Library
@@ -52,6 +54,13 @@ type UI struct {
 	after         func()
 	props         properties
 	tour          *tutorial
+	showKeys      bool
+	closing       closeState
+	prompt        *promptPanel
+	picker        *filePicker
+	lastDir       string
+	startupErr    error
+	tempDir       string
 	spot          *tourSpot // only set on the read-only tutorial scene
 }
 
@@ -59,11 +68,7 @@ func smoke() bool { return len(os.Args) == 2 && os.Args[1] == "--smoke-test" }
 func main() {
 	go func() {
 		if err := run(); err != nil {
-			if smoke() {
-				fmt.Fprintln(os.Stderr, err)
-			} else {
-				dialog.Message("%v", err).Title("PDF Stamp").Error()
-			}
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -79,7 +84,7 @@ func newUI() *UI {
 	return u
 }
 
-func run() error {
+func (u *UI) initLibrary() error {
 	path, e := storagePath()
 	if e != nil {
 		return e
@@ -89,29 +94,43 @@ func run() error {
 		if e != nil {
 			return e
 		}
-		defer os.Remove(path)
-		defer os.Remove(filepath.Join(path, "library.db"))
+		u.tempDir = path
 	}
 	lib, e := openLibrary(path)
 	if e != nil {
 		return fmt.Errorf(tr.libraryUnavailable, path, e)
 	}
-	defer lib.db.Close()
+	u.lib = lib
+	return u.reload()
+}
+func run() error {
 	u := newUI()
-	u.win, u.lib = new(app.Window), lib
-	if err := u.reload(); err != nil {
-		return err
+	u.win = new(app.Window)
+	u.drops = make(chan string, 8)
+	defer u.stopDrops()
+	u.startupErr = u.initLibrary()
+	defer func() {
+		if u.lib != nil {
+			u.lib.db.Close()
+		}
+		if u.tempDir != "" {
+			os.Remove(filepath.Join(u.tempDir, "library.db"))
+			os.Remove(u.tempDir)
+		}
+	}()
+	if smoke() && u.startupErr != nil {
+		return u.startupErr
 	}
-	u.win.Option(app.Title("PDF Stamp"), app.Size(1240, 800), app.MinSize(970, 620))
+	u.win.Option(app.Title("PDF Stamp"), app.Size(1240, 800), app.MinSize(970, 654), app.Decorated(false), app.Maximized.Option())
 	defer u.stopImport()
-	if len(os.Args) > 1 {
+	if u.startupErr == nil && len(os.Args) > 1 {
 		if os.Args[1] == "--demo" || smoke() {
 			u.demo()
-		} else if strings.EqualFold(filepath.Ext(os.Args[1]), ".pdf") || isWorkbook(os.Args[1]) {
-			u.open(os.Args[1])
+		} else if !strings.HasPrefix(os.Args[1], "-") {
+			u.receiveFile(os.Args[1])
 		}
 	}
-	if !smoke() && (len(os.Args) < 2 || os.Args[1] != "--demo") {
+	if u.startupErr == nil && len(os.Args) < 2 {
 		if dir, err := os.UserConfigDir(); err == nil {
 			u.offerTour(filepath.Join(dir, "PDFStamp"))
 		}
@@ -122,17 +141,20 @@ func run() error {
 		ev := u.win.Event()
 		u.trackWindow(ev)
 		switch ev := ev.(type) {
+		case app.ConfigEvent:
+			u.config = ev.Config
 		case app.DestroyEvent:
 			return ev.Err
 		case *app.ClosingEvent:
-			if (u.doc.dirty() || u.edit != nil) && !confirm(tr.confirmClose) {
+			if u.requestClose() {
 				ev.Abort()
+				u.wake()
 			}
 		case app.FrameEvent:
 			g := app.NewContext(&ops, ev)
 			k := float64(g.Metric.PxPerDp)
 			s := surface{ctx: g, ui: u, dp: k, w: float64(g.Constraints.Max.X) / k, h: float64(g.Constraints.Max.Y) / k, offset: image.Pt(ev.Metric.Dp(ev.Insets.Left), ev.Metric.Dp(ev.Insets.Top))}
-			u.frame(s)
+			u.windowFrame(s)
 			ev.Frame(g.Ops)
 			if smoke() {
 				frames++
@@ -168,12 +190,9 @@ func (u *UI) fail(err error) bool {
 	if err == nil {
 		return false
 	}
-	if !errors.Is(err, dialog.ErrCancelled) {
-		dialog.Message("%v", err).Title("PDF Stamp").Error()
-	}
+	u.message(tr.errorTitle, err.Error())
 	return true
 }
-func confirm(msg string) bool { return dialog.Message("%s", msg).Title("PDF Stamp").YesNo() }
 func number(s string) (float64, error) {
 	return strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(s), ",", "."), 64)
 }
@@ -205,16 +224,17 @@ func (u *UI) setDoc(d *Document) {
 	}
 }
 func (u *UI) open(path string) {
-	if u.doc.dirty() && !confirm(tr.confirmOpen) {
+	if path == "" {
+		u.pick(tr.openDocument, documentFormats, "", u.open)
 		return
 	}
-	if path == "" {
-		var err error
-		path, err = dialog.File().Title(tr.openDocument).Filter(tr.documentFilter, "pdf", "xlsx", "xls").Filter("PDF", "pdf").Filter("Excel", "xlsx", "xls").Load()
-		if u.fail(err) {
-			return
-		}
+	if u.doc.dirty() {
+		u.ask(tr.confirmOpen, tr.openFile, func() { u.loadDocument(path) })
+		return
 	}
+	u.loadDocument(path)
+}
+func (u *UI) loadDocument(path string) {
 	if isWorkbook(path) {
 		choice, err := findOffice()
 		if u.fail(err) {
@@ -229,22 +249,9 @@ func (u *UI) open(path string) {
 		return
 	}
 	if d.signed {
-		dialog.Message("%s", tr.signedPDF).Title("PDF Stamp").Info()
+		u.message("PDF Stamp", tr.signedPDF)
 	}
 	u.setDoc(d)
-}
-func chooseSave(name, ext string) (string, error) {
-	path, e := dialog.File().Filter(strings.ToUpper(ext), ext).Title(tr.saveCopy).SetStartFile(name).Save()
-	if e != nil {
-		return "", e
-	}
-	if !strings.EqualFold(filepath.Ext(path), "."+ext) {
-		path += "." + ext
-		if _, e := os.Stat(path); e == nil && !confirm(fmt.Sprintf(tr.confirmReplace, filepath.Base(path))) {
-			return "", dialog.ErrCancelled
-		}
-	}
-	return path, nil
 }
 func (u *UI) export()     { u.save(false) }
 func (u *UI) exportPage() { u.save(true) }
@@ -259,11 +266,11 @@ func (u *UI) save(current bool) {
 	} else if len(u.doc.Items) > 0 {
 		name += tr.markedSuffix
 	}
-	path, e := chooseSave(name+".pdf", "pdf")
-	if u.fail(e) || u.fail(u.doc.savePDF(path, current)) {
-		return
-	}
-	u.notice(fmt.Sprintf(tr.saved, path))
+	u.chooseSave(name+".pdf", "pdf", func(path string) {
+		if !u.fail(u.doc.savePDF(path, current)) {
+			u.notice(fmt.Sprintf(tr.saved, path))
+		}
+	})
 }
 func (u *UI) insert(a Asset, pos *point) {
 	if u.doc == nil {
@@ -325,9 +332,44 @@ func (u *UI) demo() {
 	u.notice(tr.demoHint)
 }
 func (u *UI) frame(s surface) {
+	bg := s
+	bg.ctx = s.Disabled()
+	if u.startupErr != nil {
+		s.box(0, 0, s.w, s.h, 0, mild)
+		u.startupPanel(s)
+		return
+	}
+	if u.closing != closeIdle || u.prompt != nil || u.picker != nil {
+		u.scene(bg)
+	} else {
+		u.scene(s)
+		return
+	}
+	switch {
+	case u.closing != closeIdle:
+		u.closePanel(s)
+	case u.prompt != nil:
+		u.prompt.layout(s)
+	case u.picker != nil:
+		u.picker.layout(s)
+	}
+}
+
+func (u *UI) scene(s surface) {
 	if u.tour != nil {
 		u.tour.layout(s)
 		return
+	}
+	if u.showKeys {
+		background := s
+		background.ctx = s.Disabled()
+		u.workspace(background)
+		u.shortcutPanel(s)
+		return
+	}
+	if u.importing == nil && u.view.mode == "" && (u.edit == nil || !u.edit.drag) && pressed(s, key.NameF1, 0) {
+		u.showKeys = true
+		u.wake()
 	}
 	u.workspace(s)
 }
@@ -347,11 +389,12 @@ func (u *UI) workspace(s surface) {
 	s.box(0, 0, s.w, 64, 0, dark)
 	s.box(20, 14, 36, 36, 10, mint)
 	s.ico(27, 21, 22, iPen, dark)
-	s.label(66, 0, 152, 64, 20, "PDF Stamp", white, true)
-	if s.button("open", 236, 14, 147, 36, tr.openFile, iOpen, inverse) {
+	s.label(66, 0, 115, 64, 20, "PDF Stamp", white, true)
+	u.shortcutButton(s, 185)
+	if s.button("open", 373, 14, 147, 36, tr.openFile, iOpen, inverse) {
 		u.after = func() { u.open("") }
 	}
-	if s.button("tutorial", s.w-426, 14, 128, 36, tr.tour, iSchool, inverse) {
+	if s.button("tutorial", 233, 14, 128, 36, tr.tour, iSchool, inverse) {
 		u.after = func() { u.tour = &tutorial{} }
 	}
 	saveStyle := darkOff
@@ -360,16 +403,13 @@ func (u *UI) workspace(s surface) {
 		if d.dirty() {
 			name += "  •"
 		}
-		s.label(402, 0, s.w-842, 64, 14, name, white, false)
+		if u.config.Decorated || u.config.Mode == app.Fullscreen || u.spot != nil {
+			s.label(538, 0, s.w-836, 64, 14, name, white, false)
+		}
 		if d.canExport() {
 			saveStyle = accent
 		}
-		if s.button("undo", s.w-286, 14, 36, 36, "", iUndo, darkEnabled(len(d.past) > 0)) {
-			d.undo(false)
-		}
-		if s.button("redo", s.w-244, 14, 36, 36, "", iRedo, darkEnabled(len(d.future) > 0)) {
-			d.undo(true)
-		}
+		s.historyButtons("", s.w-286, len(d.past) > 0, len(d.future) > 0, d.undo)
 	}
 	if s.button("save", s.w-184, 14, 164, 36, tr.savePDF, iSave, saveStyle) {
 		u.after = u.export
@@ -401,7 +441,7 @@ func (u *UI) workspace(s surface) {
 	}
 	s.box(0, s.h-32, s.w, 32, 0, white)
 	s.box(0, s.h-32, s.w, 1, 0, edge)
-	msg := tr.shortcuts
+	msg := ""
 	if d == nil {
 		msg = fmt.Sprintf(tr.localLibrary, filepath.Dir(u.lib.path))
 	}
@@ -411,7 +451,11 @@ func (u *UI) workspace(s surface) {
 		fg = green
 		s.Execute(op.InvalidateCmd{At: u.expires})
 	}
-	s.label(16, s.h-32, s.w-225, 32, 12, msg, fg, false)
+	if msg != "" {
+		s.label(16, s.h-32, s.w-225, 32, 12, msg, fg, false)
+	} else {
+		s.shortcutHints()
+	}
 	if d.canExport() && d.PDF.NumPages() > 1 {
 		if s.button("savePage", s.w-205, s.h-30, 190, 28, tr.savePage, iSave, chosen) {
 			u.after = u.exportPage
@@ -471,7 +515,7 @@ func (u *UI) welcome(s surface) {
 func (u *UI) keys(s surface) {
 	d := u.doc
 	typing := s.Focused(&u.search) || u.props.typing(s)
-	for _, k := range []key.Name{"O", "S", "D", "C", "V", "Z", "Y", key.NamePageUp, key.NamePageDown, key.NameEscape, key.NameDeleteBackward, key.NameDeleteForward, key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow} {
+	for _, k := range []key.Name{"O", "S", "D", "X", "C", "V", "Z", "Y", key.NamePageUp, key.NamePageDown, key.NameEscape, key.NameDeleteBackward, key.NameDeleteForward, key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow} {
 		if typing && k != "O" && k != "S" && k != key.NameEscape {
 			continue
 		}
@@ -486,6 +530,16 @@ func (u *UI) keys(s surface) {
 			}
 			e := ev.(key.Event)
 			if e.State != key.Press {
+				continue
+			}
+			if u.view.mode != "" {
+				if k == key.NameEscape {
+					d.snapshot = u.view.before
+					u.view.pan = u.view.initialPan
+					u.view.mode = ""
+					u.view.before = snapshot{}
+					u.wake()
+				}
 				continue
 			}
 			if k == "O" {
@@ -517,10 +571,13 @@ func (u *UI) keys(s surface) {
 				u.goPage(d.Page + 1)
 			case key.NameDeleteForward, key.NameDeleteBackward:
 				d.del()
-			case "C":
+			case "C", "X":
 				if p != nil {
 					v := *p
 					u.clipboard = &v
+					if k == "X" {
+						d.del()
+					}
 				}
 			case "V":
 				if u.clipboard != nil {

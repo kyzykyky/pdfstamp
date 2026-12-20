@@ -1,6 +1,6 @@
 # Сборка и проверка PDF Stamp
 
-Прикладной код написан на Go. Используются Gio, Cera, Excelize, mscfb, bbolt, sqweek/dialog, пакеты стандартной библиотеки и golang.org/x/image. Версии зафиксированы в go.mod и go.sum. Для оконных систем macOS и Linux нужны CGO и нативные средства сборки. Доступ к сети требуется для первой загрузки модулей при сборке.
+Прикладной код написан на Go. Используются Gio, Cera, Excelize, mscfb, bbolt, пакеты стандартной библиотеки и golang.org/x/image. Версии зафиксированы в go.mod и go.sum. Для оконных систем macOS и Linux нужны CGO и нативные средства сборки. Доступ к сети требуется для первой загрузки модулей при сборке.
 
 ## Сборка
 
@@ -16,7 +16,7 @@ go build -trimpath -ldflags="-s -w -H=windowsgui" -o dist/PDFStamp.exe .
 
 **Linux x64**
 
-В Debian или Ubuntu для сборки понадобятся пакеты build-essential, pkg-config, libgtk-3-dev, libwayland-dev, libx11-dev, libx11-xcb-dev, libxkbcommon-dev, libxkbcommon-x11-dev, libegl1-mesa-dev, libgles2-mesa-dev, libxcursor-dev, libxfixes-dev. Флаг novulkan оставляет отрисовку через EGL.
+В Debian или Ubuntu для сборки понадобятся пакеты build-essential, pkg-config, libwayland-dev, libx11-dev, libx11-xcb-dev, libxkbcommon-dev, libxkbcommon-x11-dev, libegl1-mesa-dev, libgles2-mesa-dev, libxcursor-dev, libxfixes-dev. Флаг novulkan оставляет отрисовку через EGL.
 
 ```sh
 go test -tags novulkan ./...
@@ -39,7 +39,7 @@ go build -trimpath -tags novulkan -ldflags="-s -w" -o dist/PDFStamp .
 
 1. Обновите версию в packaging/windows.rc и packaging/Info.plist, увеличьте CFBundleVersion, пересоберите icon_windows_amd64.syso. По желанию добавьте описание в `packaging/releases/X.Y.Z.md`. Без этого файла GitHub сгенерирует описание по истории изменений.
 2. Зафиксируйте изменения и отправьте их в main. Для проверки без публикации запустите **PDF Stamp release** на ветке main вручную в Actions.
-3. Поставьте на нужный коммит тег `vX.Y.Z` и отправьте только этот тег в origin. Например, для следующей версии выполните `git tag v0.4.2` и `git push origin v0.4.2`.
+3. Поставьте на нужный коммит тег `vX.Y.Z` и отправьте только этот тег в origin. Например, для следующей версии выполните `git tag v0.4.3` и `git push origin v0.4.3`.
 
 Файл `.github/workflows/release.yml` запускает тесты и сборку на Windows x64, Linux x64 и двух архитектурах macOS. На Windows и macOS проверяется совпадение версии в ресурсах с тегом. Задание публикации получает права записи через встроенный GITHUB_TOKEN. Отдельный токен не нужен.
 

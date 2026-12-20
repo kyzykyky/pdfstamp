@@ -7,7 +7,6 @@ require (
 	github.com/go-fonts/liberation v0.3.3
 	github.com/go-ole/go-ole v1.3.0
 	github.com/richardlehane/mscfb v1.0.9
-	github.com/sqweek/dialog v0.0.0-20260123140253-64c163d53aac
 	github.com/timzifer/cera v0.15.0
 	github.com/xuri/excelize/v2 v2.11.1
 	go.etcd.io/bbolt v1.5.1
@@ -19,7 +18,6 @@ require (
 
 require (
 	gioui.org/shader v1.0.9 // indirect
-	github.com/TheTitanrain/w32 v0.0.0-20180517000239-4f5cfb03fabf // indirect
 	github.com/andybalholm/brotli v1.2.6 // indirect
 	github.com/go-images/jpeg v0.3.0 // indirect
 	github.com/go-images/jpeg2000 v0.14.0 // indirect

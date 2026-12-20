@@ -232,13 +232,7 @@ func (u *UI) tourAction(next tourStep) {
 }
 
 func (u *UI) saveExample() {
-	path, err := chooseSave(tr.tourOutput, "pdf")
-	if u.fail(err) {
-		return
-	}
-	if !u.fail(u.writeExample(path)) {
-		u.wake()
-	}
+	u.chooseSave(tr.tourOutput, "pdf", func(path string) { u.fail(u.writeExample(path)) })
 }
 
 func (u *UI) writeExample(path string) error {

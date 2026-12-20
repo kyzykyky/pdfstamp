@@ -52,10 +52,11 @@ func newBench(t *testing.T, dp float64) *benchUI {
 	}
 	return b
 }
-func (b *benchUI) frame() {
+func (b *benchUI) frame() { b.draw(b.UI.frame) }
+func (b *benchUI) draw(render func(surface)) {
 	b.ops.Reset()
 	g := layout.Context{Ops: &b.ops, Source: b.router.Source(), Now: time.Now(), Metric: unit.Metric{PxPerDp: float32(b.dp), PxPerSp: float32(b.dp)}, Constraints: layout.Exact(b.size)}
-	b.UI.frame(surface{ctx: g, ui: b.UI, dp: b.dp, w: 1240, h: 800})
+	render(surface{ctx: g, ui: b.UI, dp: b.dp, w: 1240, h: 800})
 	b.router.Frame(&b.ops)
 	if b.gpu != nil {
 		check(b.t, b.gpu.Frame(&b.ops))

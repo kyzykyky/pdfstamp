@@ -62,7 +62,7 @@ func TestTourFlow(t *testing.T) {
 			t.Fatal("tutorial modified the real library")
 		}
 	}
-	b.click(883, 32)
+	b.click(296, 32)
 	b.click(762, 514)
 	if b.tour == nil || b.tour.step != showOpen {
 		t.Fatal("toolbar/start")
@@ -79,7 +79,7 @@ func TestTourFlow(t *testing.T) {
 	untouched()
 
 	b.frame()
-	b.click(883, 32)
+	b.click(296, 32)
 	b.click(762, 514)
 	for step := showOpen; step <= showSave; step++ {
 		tour := b.tour

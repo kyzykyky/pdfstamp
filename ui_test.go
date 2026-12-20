@@ -134,11 +134,11 @@ func TestWorkspace(t *testing.T) {
 	if mathAbs(d.current().W/pt-41) > .05 {
 		t.Fatal("width step")
 	}
-	click(point{1210, 434})
+	click(point{1210, 390})
 	if d.Page != 1 || d.current() == nil || d.current().Page != 1 {
 		t.Fatal("move to page")
 	}
-	click(point{1100, 568})
+	click(point{1100, 524})
 	if len(d.Items) != 3 || len(u.assets) != 1 {
 		t.Fatal("remove placement")
 	}
