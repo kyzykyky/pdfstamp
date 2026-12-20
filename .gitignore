@@ -1,0 +1,12 @@
+/.tools/
+/tmp/
+/dist/
+/output/
+/pendingbuild/
+/data/
+*.exe
+*.db
+*.db.lock
+*.pdfstamp
+*.test
+*.prof
