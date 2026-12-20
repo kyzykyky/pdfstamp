@@ -13,7 +13,7 @@ for n in 16 32 128 256 512; do
 done
 iconutil -c icns "$root/AppIcon.iconset" -o "$bundle/Contents/Resources/AppIcon.icns"
 cp packaging/Info.plist "$bundle/Contents/"
-cp THIRD_PARTY.txt "$bundle/Contents/Resources/"
+cp LICENSE THIRD_PARTY.txt "$bundle/Contents/Resources/"
 GOOS=darwin GOARCH="$arch" CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o "$bundle/Contents/MacOS/PDFStamp" .
 plutil -lint "$bundle/Contents/Info.plist"
 codesign --force --sign - "$bundle"

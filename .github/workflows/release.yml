@@ -70,13 +70,13 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and "v$version" -ne $env:GITHUB_REF_NAME) {
             throw 'Update the version resource in icon_windows_amd64.syso before tagging'
           }
-          Compress-Archive -Path dist/PDFStamp.exe,README.md,THIRD_PARTY.txt,examples -DestinationPath dist/PDFStamp-Windows-x64.zip
+          Compress-Archive -Path dist/PDFStamp.exe,README.md,LICENSE,THIRD_PARTY.txt,examples -DestinationPath dist/PDFStamp-Windows-x64.zip
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |
           mkdir -p dist/PDFStamp
           go build -trimpath -ldflags="-s -w" -o dist/PDFStamp/PDFStamp .
-          cp -R README.md THIRD_PARTY.txt examples dist/PDFStamp/
+          cp -R README.md LICENSE THIRD_PARTY.txt examples dist/PDFStamp/
           tar -czf dist/PDFStamp-Linux-x64.tar.gz -C dist PDFStamp
       - name: Package and verify macOS
         if: runner.os == 'macOS'
