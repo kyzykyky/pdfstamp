@@ -14,7 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  licenses:
+    uses: ./.github/workflows/licenses.yml
+
   build:
+    needs: licenses
     name: Build ${{ matrix.platform }}
     strategy:
       fail-fast: false

@@ -1,4 +1,4 @@
-PDF Stamp 0.4.1 / Go and third-party notices
+PDF Stamp / Go and third-party notices
 
 Go/LICENSE
 github.com/go-images/jpeg/LICENSE
