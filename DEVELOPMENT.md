@@ -25,7 +25,17 @@ go build -trimpath -tags novulkan -ldflags="-s -w" -o dist/PDFStamp .
 
 **macOS**
 
-На Mac с Go и Xcode Command Line Tools выполните `bash packaging/macos.sh arm64` для Apple Silicon и `bash packaging/macos.sh amd64` для Intel. Скрипт помещает приложение в ZIP с локальной ad hoc подписью. Для публичного распространения потребуются Developer ID и нотариализация. Задание в .github/workflows/macos.yml можно запустить вручную на macOS в GitHub Actions. В этой сессии оно не запускалось. Ничего не публиковалось.
+На Mac с Go и Xcode Command Line Tools выполните `bash packaging/macos.sh arm64` для Apple Silicon и `bash packaging/macos.sh amd64` для Intel. Скрипт собирает приложение, ставит и проверяет локальную подпись ad hoc, затем создаёт ZIP. Для подписи Developer ID и нотариального заверения нужны отдельные учётные данные Apple.
+
+## Выпуск через GitHub Actions
+
+1. Обновите версию в README.md, packaging/windows.rc и packaging/Info.plist, увеличьте CFBundleVersion, пересоберите icon_windows_amd64.syso. По желанию добавьте описание в `packaging/releases/X.Y.Z.md`. Без этого файла GitHub сгенерирует описание по истории изменений.
+2. Зафиксируйте изменения и отправьте их в main. Для проверки без публикации запустите **PDF Stamp release** на ветке main вручную в Actions.
+3. Поставьте на нужный коммит тег `vX.Y.Z` и отправьте только этот тег в origin. Например, для следующей версии выполните `git tag v0.4.2` и `git push origin v0.4.2`.
+
+Файл `.github/workflows/release.yml` запускает тесты и сборку на Windows x64, Linux x64 и двух архитектурах macOS. На Windows и macOS проверяется совпадение версии в ресурсах с тегом. Задание публикации получает права записи через встроенный GITHUB_TOKEN. Отдельный токен не нужен.
+
+Сценарий `packaging/publish.sh` проверяет архивы и готовит SHA256SUMS.txt. После проверки скачанных файлов черновик становится релизом. Уже опубликованные файлы не перезаписываются. При временном сбое запустите **Re-run failed jobs** в Actions. Для проверки результата через Git выполните `git fetch origin refs/notes/pdfstamp-releases:refs/notes/pdfstamp-releases` и `git notes --ref=pdfstamp-releases show v0.4.1^{commit}` с нужным тегом. В PowerShell заключите выражение с фигурными скобками в одинарные кавычки.
 
 ## Тесты
 
