@@ -38,7 +38,7 @@ func (u *UI) receiveFile(path string) {
 	if u.startupErr != nil || u.closing != closeIdle || u.prompt != nil {
 		return
 	}
-	if u.edit != nil || u.tour != nil || u.picker != nil || u.importing != nil || u.showKeys || u.view.mode != "" || u.dragAsset != nil {
+	if u.orderMenu != 0 || u.confirmCloseLayout || u.libraryMenu || u.insertion != nil || u.pastePanel != nil || u.edit != nil || u.tour != nil || u.picker != nil || u.importing != nil || u.showKeys || u.view.mode != "" || u.dragAsset != nil {
 		u.message("PDF Stamp", tr.dropBusy)
 		return
 	}
@@ -102,10 +102,10 @@ func (u *UI) caption(s surface) system.Action {
 	move := clip.Rect(s.rect(0, 0, s.w-3*w, captionHeight)).Push(s.Ops)
 	system.ActionInputOp(system.ActionMove).Add(s.Ops)
 	move.Pop()
-	title := "PDF Stamp"
+	title := "PDF Stamp   " + appVersion
 	if u.doc != nil {
 		title = filepath.Base(u.doc.Path) + "   ·   " + title
-		if u.doc.dirty() {
+		if u.unsaved() {
 			title = "•   " + title
 		}
 	}

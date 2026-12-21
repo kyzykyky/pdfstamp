@@ -16,7 +16,15 @@ const (
 // Abort the native close until the user explicitly discards the changes.
 // ActionClose generates another ClosingEvent on Windows.
 func (u *UI) requestClose() bool {
-	if u.closing == closeApproved || (u.closing == closeIdle && !u.doc.dirty() && u.edit == nil) {
+	if u.closing == closeIdle && u.doc.pendingLayout() && u.lib.autosave && u.doc.session.failed {
+		u.closing = closePending
+		return true
+	}
+	if u.closing == closeIdle && !u.flushLayout() {
+		u.wake()
+		return true
+	}
+	if u.closing == closeApproved || (u.closing == closeIdle && !u.unsaved() && u.edit == nil) {
 		return false
 	}
 	u.closing = closePending

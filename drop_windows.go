@@ -18,6 +18,9 @@ var (
 
 func readDrop(h uintptr) string {
 	defer finishDrop.Call(h)
+	return droppedPath(h)
+}
+func droppedPath(h uintptr) string {
 	count, _, _ := queryFile.Call(h, 0xffffffff, 0, 0)
 	if count != 1 {
 		return ""

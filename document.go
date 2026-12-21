@@ -8,6 +8,7 @@ import (
 	"github.com/timzifer/cera"
 	"image"
 	"image/color"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,11 +35,15 @@ func clamp(v, a, b float64) float64 { return max(a, min(v, b)) }
 // Positions denote centres, in points measured from the displayed top left.
 // Images are immutable and shared between placements and history entries.
 type Placement struct {
+	order             int
 	ID, Name          string
 	Img               *image.NRGBA
 	Page              int
 	Pos               point
 	W, Angle, Opacity float64
+	Dirt, Blur        int
+	source            *editSource
+	filters           settings
 }
 
 func (p Placement) size() point {
@@ -60,16 +65,21 @@ func (p *Placement) fit(page point) {
 }
 
 type snapshot struct {
+	dirt           map[int]int
 	Items          []Placement
 	Selected, Page int
 }
 type Document struct {
-	PDF    *cera.Document
-	Path   string
-	signed bool
+	pdfData, book []byte
+	session       layoutSession
+	PDF           *cera.Document
+	Path          string
+	signed        bool
 	snapshot
 	past, future []snapshot
 	saved        []Placement
+	savedDirt    map[int]int
+	nextOrder    int
 }
 
 func loadPDF(path string) (*Document, error) {
@@ -87,7 +97,7 @@ func parsePDF(path string, data []byte) (*Document, error) {
 	if pdf.NumPages() == 0 {
 		return nil, errors.New(tr.noPages)
 	}
-	d := &Document{PDF: pdf, Path: path, signed: len(pdf.Signatures()) > 0, snapshot: snapshot{Selected: -1}}
+	d := &Document{PDF: pdf, pdfData: data, Path: path, signed: len(pdf.Signatures()) > 0, snapshot: snapshot{Selected: -1}}
 	_, err = d.size(0)
 	return d, err
 }
@@ -125,10 +135,14 @@ func (d *Document) current() *Placement {
 	}
 	return &d.Items[d.Selected]
 }
-func (d *Document) dirty() bool         { return d != nil && !slices.Equal(d.Items, d.saved) }
-func (d *Document) copyState() snapshot { return snapshot{slices.Clone(d.Items), d.Selected, d.Page} }
+func (d *Document) dirty() bool {
+	return d != nil && (!slices.Equal(d.Items, d.saved) || !maps.Equal(d.dirt, d.savedDirt))
+}
+func (d *Document) copyState() snapshot {
+	return snapshot{Items: slices.Clone(d.Items), Selected: d.Selected, Page: d.Page, dirt: maps.Clone(d.dirt)}
+}
 func (d *Document) record(before snapshot) {
-	if slices.Equal(before.Items, d.Items) {
+	if slices.Equal(before.Items, d.Items) && maps.Equal(before.dirt, d.dirt) {
 		return
 	}
 	if len(d.past) >= 64 {
@@ -157,6 +171,8 @@ func (d *Document) place(p Placement) {
 		return
 	}
 	before := d.copyState()
+	d.nextOrder++
+	p.order = d.nextOrder
 	p.Page = d.Page
 	p.fit(sz)
 	d.Selected = len(d.Items)
@@ -164,11 +180,16 @@ func (d *Document) place(p Placement) {
 	d.record(before)
 }
 func (d *Document) del() {
-	if d.current() == nil {
+	if d.current() != nil {
+		d.removeAt(d.Selected)
+	}
+}
+func (d *Document) removeAt(i int) {
+	if i < 0 || i >= len(d.Items) {
 		return
 	}
 	before := d.copyState()
-	d.Items = slices.Delete(d.Items, d.Selected, d.Selected+1)
+	d.Items = slices.Delete(d.Items, i, i+1)
 	d.Selected = -1
 	d.record(before)
 }
@@ -190,10 +211,10 @@ func (d *Document) export(path string) error {
 	return d.savePDF(path, false)
 }
 func (d *Document) canExport() bool {
-	return d != nil && !d.signed && (len(d.Items) > 0 || isWorkbook(d.Path))
+	return d != nil && !d.signed && (len(d.Items) > 0 || len(d.dirt) > 0 || isWorkbook(d.Path))
 }
 func (d *Document) savePDF(path string, current bool) error {
-	if len(d.Items) == 0 && !isWorkbook(d.Path) {
+	if len(d.Items) == 0 && len(d.dirt) == 0 && !isWorkbook(d.Path) {
 		return errors.New(tr.placeImageFirst)
 	}
 	if sameFile(path, d.Path) {
@@ -211,6 +232,7 @@ func (d *Document) savePDF(path string, current bool) error {
 	}
 	if !current || d.PDF.NumPages() == 1 {
 		d.saved = slices.Clone(d.Items)
+		d.savedDirt = maps.Clone(d.dirt)
 	}
 	return nil
 }
@@ -223,7 +245,7 @@ func (d *Document) pdfBytes(current bool) ([]byte, error) {
 			return nil, err
 		}
 	}
-	imgs := make(map[*image.NRGBA]*cera.CanvasImage)
+	imgs := make(map[inkKey]*cera.CanvasImage)
 	for _, o := range d.Items {
 		page := o.Page
 		if current {
@@ -232,8 +254,9 @@ func (d *Document) pdfBytes(current bool) ([]byte, error) {
 			}
 			page = 0
 		}
-		if imgs[o.Img] == nil {
-			imgs[o.Img] = cera.NewCanvasImage(o.Img)
+		key := o.inkKey()
+		if imgs[key] == nil {
+			imgs[key] = cera.NewCanvasImage(key.render())
 		}
 		err := editor.Draw(page, true, func(c *cera.Canvas) {
 			s, co := math.Sincos(o.Angle * rad)
@@ -241,12 +264,15 @@ func (d *Document) pdfBytes(current bool) ([]byte, error) {
 			c.Save()
 			c.Transform(cera.Matrix{co, s, -s, co, o.Pos.X, o.Pos.Y})
 			c.SetOpacity(o.Opacity)
-			c.DrawImage(imgs[o.Img], cera.Rect{X0: -half.X, Y0: -half.Y, X1: half.X, Y1: half.Y})
+			c.DrawImage(imgs[key], cera.Rect{X0: -half.X, Y0: -half.Y, X1: half.X, Y1: half.Y})
 			c.Restore()
 		})
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err := d.drawPaperNoise(editor, current); err != nil {
+		return nil, err
 	}
 	var out bytes.Buffer
 	if err := editor.Save(&out); err != nil {

@@ -55,7 +55,7 @@ func (u *UI) canvas(s surface) {
 	if s.button("next", 132, 9, 34, 34, "", iNext, enabled(ghost, d.Page < d.PDF.NumPages()-1)) {
 		u.goPage(d.Page + 1)
 	}
-	x := s.w - 210
+	x := s.w - 256
 	if s.button("out", x, 9, 34, 34, "", iMinus, ghost) {
 		v.magnify(.8, v.center)
 	}
@@ -66,9 +66,13 @@ func (u *UI) canvas(s surface) {
 	if s.button("in", x+104, 9, 34, 34, "", iAdd, ghost) {
 		v.magnify(1.25, v.center)
 	}
-	if s.button("fit", s.w-54, 9, 40, 34, "", iFit, chosen) {
+	if s.button("fit", s.w-100, 9, 40, 34, "", iFit, ghost) {
 		v.zoom = 1
 		v.pan = point{}
+	}
+	if s.button("closeLayout", s.w-54, 9, 40, 34, "", iClose, ghost) {
+		s.Execute(key.FocusCmd{})
+		u.confirmCloseLayout = true
 	}
 	g, t := s.at(0, 52, s.w, s.h-52)
 	defer t.Pop()
@@ -106,10 +110,23 @@ func (u *UI) canvas(s surface) {
 	g.box(a.X-2, a.Y+2, b.X+4, b.Y+3, 2, rgb(0xcfd8e3))
 	g.box(a.X, a.Y, b.X, b.Y, 0, white)
 	g.image(v.paper, a.X, a.Y, b.X, b.Y)
+	// Keep only active variants, never every intermediate slider position.
+	if len(u.pics) > len(d.Items) {
+		live := make(map[inkKey]paint.ImageOp)
+		for _, item := range d.Items {
+			if pic, ok := u.pics[item.inkKey()]; ok {
+				live[item.inkKey()] = pic
+			}
+		}
+		u.pics = live
+	}
 	for _, p := range d.Items {
 		if p.Page == d.Page {
 			u.drawItem(g, p, false)
 		}
+	}
+	if amount := d.dirt[d.Page]; amount > 0 {
+		u.pagePanel.drawNoise(g, a, b, amount)
 	}
 	if p := d.current(); p != nil {
 		u.drawItem(g, *p, true)
@@ -126,10 +143,11 @@ func (u *UI) drawItem(s surface, p Placement, selection bool) {
 	defer op.Affine(tr).Push(s.Ops).Pop()
 	x, y := sz.X*.5, sz.Y*.5
 	if !selection {
-		pic, ok := u.pics[p.Img]
+		key := p.inkKey()
+		pic, ok := u.pics[key]
 		if !ok {
-			pic = paint.NewImageOp(p.Img)
-			u.pics[p.Img] = pic
+			pic = paint.NewImageOp(key.render())
+			u.pics[key] = pic
 		}
 		if p.Opacity < 1 {
 			defer paint.PushOpacity(s.Ops, float32(p.Opacity)).Pop()

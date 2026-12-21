@@ -27,41 +27,71 @@ import (
 //go:embed examples/invoice.pdf examples/stamp.jpg examples/signature.jpg
 var samples embed.FS
 
+//go:embed packaging/Info.plist
+var bundleInfo string
+var appVersion = func() string {
+	_, tail, _ := strings.Cut(bundleInfo, "<key>CFBundleShortVersionString</key>")
+	_, tail, _ = strings.Cut(tail, "<string>")
+	v, _, _ := strings.Cut(tail, "</string>")
+	return "v" + v
+}()
+
+//go:embed packaging/icon.png
+var sealPNG []byte
+var appLogo = func() paint.ImageOp {
+	im, err := png.Decode(bytes.NewReader(sealPNG))
+	if err != nil {
+		panic(err)
+	}
+	return paint.NewImageOp(resize(im, 144))
+}()
+
 type UI struct {
-	win           *app.Window
-	config        app.Config
-	drops         chan string
-	detachDrop    func()
-	mousePosition func() (image.Point, bool)
-	theme         *material.Theme
-	lib           *Library
-	buttons       map[string]*widget.Clickable
-	rows          map[string]*row
-	assets        []Asset
-	search        widget.Editor
-	list          widget.List
-	order         int
-	edit          *photoEditor
-	importing     *workbookImport
-	view          viewport
-	doc           *Document
-	pics          map[*image.NRGBA]paint.ImageOp
-	clipboard     *Placement
-	dragAsset     *Asset
-	dragPoint     point
-	status        string
-	expires       time.Time
-	after         func()
-	props         properties
-	tour          *tutorial
-	showKeys      bool
-	closing       closeState
-	prompt        *promptPanel
-	picker        *filePicker
-	lastDir       string
-	startupErr    error
-	tempDir       string
-	spot          *tourSpot // only set on the read-only tutorial scene
+	showLayouts, libraryMenu bool
+	confirmCloseLayout       bool
+	layouts                  []layoutInfo
+	layoutList               widget.List
+	layoutSearch             widget.Editor
+	win                      *app.Window
+	config                   app.Config
+	drops                    chan string
+	detachDrop               func()
+	mousePosition            func() (image.Point, bool)
+	theme                    *material.Theme
+	lib                      *Library
+	buttons                  map[string]*widget.Clickable
+	rows                     map[string]*row
+	assets                   []Asset
+	search                   widget.Editor
+	list                     widget.List
+	imageOrder, layoutOrder  libraryOrder
+	orderMenu                int
+	edit                     *photoEditor
+	importing                *workbookImport
+	view                     viewport
+	doc                      *Document
+	pics                     map[inkKey]paint.ImageOp
+	clipboard                *Placement
+	clipReader               func() (clipContent, error)
+	copiedAt                 uint64
+	pastePanel               *pastePreview
+	dragAsset                *Asset
+	dragPoint                point
+	status                   string
+	expires                  time.Time
+	after                    func()
+	props                    properties
+	pagePanel                pageProperties
+	insertion                *insertPopover
+	tour                     *tutorial
+	showKeys                 bool
+	closing                  closeState
+	prompt                   *promptPanel
+	picker                   *filePicker
+	lastDir                  string
+	startupErr               error
+	tempDir                  string
+	spot                     *tourSpot // only set on the read-only tutorial scene
 }
 
 func smoke() bool { return len(os.Args) == 2 && os.Args[1] == "--smoke-test" }
@@ -77,6 +107,7 @@ func main() {
 }
 func newUI() *UI {
 	u := &UI{theme: material.NewTheme(), buttons: make(map[string]*widget.Clickable)}
+	u.clipReader = u.readClip
 	u.list.Axis = layout.Vertical
 	u.theme.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
 	u.theme.ContrastBg = blue
@@ -121,7 +152,7 @@ func run() error {
 	if smoke() && u.startupErr != nil {
 		return u.startupErr
 	}
-	u.win.Option(app.Title("PDF Stamp"), app.Size(1240, 800), app.MinSize(970, 654), app.Decorated(false), app.Maximized.Option())
+	u.win.Option(app.Title("PDF Stamp "+appVersion), app.Size(1240, 800), app.MinSize(970, 654), app.Decorated(false), app.Maximized.Option())
 	defer u.stopImport()
 	if u.startupErr == nil && len(os.Args) > 1 {
 		if os.Args[1] == "--demo" || smoke() {
@@ -215,12 +246,22 @@ func (u *UI) reload() error {
 }
 func (u *UI) setDoc(d *Document) {
 	u.doc = d
+	u.confirmCloseLayout = false
 	u.view = viewport{page: -1, zoom: 1}
 	u.props = properties{}
-	u.pics = map[*image.NRGBA]paint.ImageOp{}
+	u.pagePanel = pageProperties{}
+	u.insertion = nil
+	u.pics = map[inkKey]paint.ImageOp{}
 	u.status = ""
+	u.updateTitle()
+}
+func (u *UI) updateTitle() {
 	if u.win != nil {
-		u.win.Option(app.Title("PDF Stamp   /   " + filepath.Base(d.Path)))
+		title := "PDF Stamp " + appVersion
+		if u.doc != nil {
+			title += "   /   " + filepath.Base(u.doc.Path)
+		}
+		u.win.Option(app.Title(title))
 	}
 }
 func (u *UI) open(path string) {
@@ -228,11 +269,7 @@ func (u *UI) open(path string) {
 		u.pick(tr.openDocument, documentFormats, "", u.open)
 		return
 	}
-	if u.doc.dirty() {
-		u.ask(tr.confirmOpen, tr.openFile, func() { u.loadDocument(path) })
-		return
-	}
-	u.loadDocument(path)
+	u.switchDocument(func() { u.loadDocument(path) })
 }
 func (u *UI) loadDocument(path string) {
 	if isWorkbook(path) {
@@ -251,7 +288,7 @@ func (u *UI) loadDocument(path string) {
 	if d.signed {
 		u.message("PDF Stamp", tr.signedPDF)
 	}
-	u.setDoc(d)
+	u.trackLayout(d)
 }
 func (u *UI) export()     { u.save(false) }
 func (u *UI) exportPage() { u.save(true) }
@@ -263,7 +300,7 @@ func (u *UI) save(current bool) {
 	name = strings.TrimSuffix(name, filepath.Ext(name))
 	if current {
 		name += fmt.Sprintf(tr.pageSuffix, u.doc.Page+1)
-	} else if len(u.doc.Items) > 0 {
+	} else if len(u.doc.Items) > 0 || len(u.doc.dirt) > 0 {
 		name += tr.markedSuffix
 	}
 	u.chooseSave(name+".pdf", "pdf", func(path string) {
@@ -281,10 +318,17 @@ func (u *UI) insert(a Asset, pos *point) {
 	if u.fail(e) {
 		return
 	}
+	source, e := u.lib.source(a, im)
+	if u.fail(e) {
+		return
+	}
 	// Multiple uses of the same graphic share a single PDF image resource.
 	for _, v := range u.doc.Items {
 		if v.ID == a.ID && im.Rect == v.Img.Rect && bytes.Equal(im.Pix, v.Img.Pix) {
 			im = v.Img
+			if v.source != nil && source.recipe == v.source.recipe && source.src.Rect == v.source.src.Rect && bytes.Equal(source.src.Pix, v.source.src.Pix) {
+				source = v.source
+			}
 			break
 		}
 	}
@@ -298,7 +342,7 @@ func (u *UI) insert(a Asset, pos *point) {
 	} else if u.view.scale > 0 {
 		center = u.view.local(u.view.center)
 	}
-	u.doc.place(Placement{ID: a.ID, Name: a.Name, Img: im, W: a.Width * pt, Pos: center, Opacity: 1})
+	u.doc.place(Placement{ID: a.ID, Name: a.Name, Img: im, source: source, filters: source.Options, Dirt: source.Dirt, Blur: source.Blur, W: a.Width * pt, Pos: center, Opacity: 1})
 	if !u.fail(u.lib.used(a.ID)) {
 		u.fail(u.reload())
 	}
@@ -322,16 +366,20 @@ func (u *UI) demo() {
 		if u.fail(e) {
 			return
 		}
-		clean, e := trim(process(resize(im, 2400), normal))
+		src := resize(im, 2400)
+		preview := process(src, normal)
+		crop, e := inkBounds(preview)
 		if u.fail(e) {
 			return
 		}
-		d.place(Placement{Name: p.name, Img: clean, Pos: point{p.x, p.y}, W: p.mm * pt, Angle: p.degrees, Opacity: 1})
+		source := &editSource{recipe{Options: normal, Crop: crop}, src}
+		d.place(Placement{Name: p.name, Img: resize(preview.SubImage(crop), 2400), source: source, filters: normal, Pos: point{p.x, p.y}, W: p.mm * pt, Angle: p.degrees, Opacity: 1})
 	}
 	d.saved = d.copyState().Items
 	u.notice(tr.demoHint)
 }
 func (u *UI) frame(s surface) {
+	defer u.autoLayout(s)
 	bg := s
 	bg.ctx = s.Disabled()
 	if u.startupErr != nil {
@@ -339,7 +387,7 @@ func (u *UI) frame(s surface) {
 		u.startupPanel(s)
 		return
 	}
-	if u.closing != closeIdle || u.prompt != nil || u.picker != nil {
+	if u.closing != closeIdle || u.prompt != nil || u.picker != nil || u.pastePanel != nil || u.insertion != nil || u.libraryMenu || u.confirmCloseLayout || u.orderMenu != 0 {
 		u.scene(bg)
 	} else {
 		u.scene(s)
@@ -350,8 +398,18 @@ func (u *UI) frame(s surface) {
 		u.closePanel(s)
 	case u.prompt != nil:
 		u.prompt.layout(s)
+	case u.pastePanel != nil:
+		u.pastePanel.layout(s)
 	case u.picker != nil:
 		u.picker.layout(s)
+	case u.confirmCloseLayout:
+		u.closeLayoutPopover(s)
+	case u.orderMenu != 0:
+		u.orderPopup(s)
+	case u.libraryMenu:
+		u.databaseMenu(s)
+	case u.insertion != nil:
+		u.insertion.layout(s)
 	}
 }
 
@@ -387,9 +445,9 @@ func (u *UI) workspace(s surface) {
 	u.keys(s)
 	d := u.doc
 	s.box(0, 0, s.w, 64, 0, dark)
-	s.box(20, 14, 36, 36, 10, mint)
-	s.ico(27, 21, 22, iPen, dark)
-	s.label(66, 0, 115, 64, 20, "PDF Stamp", white, true)
+	s.image(appLogo, 14, 8, 48, 48)
+	s.label(69, 6, 115, 32, 19, "PDF Stamp", white, true)
+	s.label(70, 34, 110, 20, 12, appVersion, rgb(0xb6cce3), false)
 	u.shortcutButton(s, 185)
 	if s.button("open", 373, 14, 147, 36, tr.openFile, iOpen, inverse) {
 		u.after = func() { u.open("") }
@@ -400,7 +458,7 @@ func (u *UI) workspace(s surface) {
 	saveStyle := darkOff
 	if d != nil {
 		name := filepath.Base(d.Path)
-		if d.dirty() {
+		if u.unsaved() {
 			name += "  •"
 		}
 		if u.config.Decorated || u.config.Mode == app.Fullscreen || u.spot != nil {
@@ -514,7 +572,7 @@ func (u *UI) welcome(s surface) {
 }
 func (u *UI) keys(s surface) {
 	d := u.doc
-	typing := s.Focused(&u.search) || u.props.typing(s)
+	typing := s.Focused(&u.search) || s.Focused(&u.layoutSearch) || u.props.typing(s)
 	for _, k := range []key.Name{"O", "S", "D", "X", "C", "V", "Z", "Y", key.NamePageUp, key.NamePageDown, key.NameEscape, key.NameDeleteBackward, key.NameDeleteForward, key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow} {
 		if typing && k != "O" && k != "S" && k != key.NameEscape {
 			continue
@@ -540,6 +598,10 @@ func (u *UI) keys(s surface) {
 					u.view.before = snapshot{}
 					u.wake()
 				}
+				continue
+			}
+			if k == "V" {
+				u.after = u.paste
 				continue
 			}
 			if k == "O" {
@@ -575,13 +637,10 @@ func (u *UI) keys(s surface) {
 				if p != nil {
 					v := *p
 					u.clipboard = &v
+					u.copiedAt = u.clipVersion()
 					if k == "X" {
 						d.del()
 					}
-				}
-			case "V":
-				if u.clipboard != nil {
-					u.duplicate(*u.clipboard)
 				}
 			case "D":
 				if p != nil {

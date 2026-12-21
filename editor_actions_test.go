@@ -80,15 +80,18 @@ func TestPhotoDragAndHistory(t *testing.T) {
 		t.Fatal("redo stroke")
 	}
 	b.click(1060, 552)
+	if p.src != erased.src || p.opts != neutral || !bytes.Equal(p.preview.Pix, p.src.Pix) {
+		t.Fatal("reset altered crop or eraser")
+	}
 	b.pressKey("Z", key.ModShortcut)
 	if p.state() != erased {
 		t.Fatal("undo reset")
 	}
-	b.queue(pointer.Press, point{993, 474}, 1)
+	b.queue(pointer.Press, point{993, 388}, 1)
 	b.frame()
-	b.queue(pointer.Move, point{1102, 474}, 1)
+	b.queue(pointer.Move, point{1102, 388}, 1)
 	b.frame()
-	b.queue(pointer.Release, point{1102, 474}, 1)
+	b.queue(pointer.Release, point{1102, 388}, 1)
 	b.frame()
 	if math.Abs(float64(p.strength.Value-erased.strength)) < .01 || len(p.history.future) != 0 {
 		t.Fatal("slider edit or redo invalidation")

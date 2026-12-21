@@ -9,53 +9,77 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 	"image"
+	"image/draw"
 	"math"
 	"strings"
 )
 
 type photoEditor struct {
-	meta                           Asset
-	orig, src, preview             *image.NRGBA
-	pic, original                  paint.ImageOp
-	name, width                    widget.Editor
-	clean, noise, strength         widget.Float
-	opts                           settings
-	tone                           int
-	raw, showOrig, eraseMode, drag bool
-	start, last                    point
-	msg                            string
-	history                        photoHistory
-	held                           pointer.ID
+	meta                               Asset
+	src, preview                       *image.NRGBA
+	pic, original                      paint.ImageOp
+	name, width                        widget.Editor
+	clean, noise, strength, dirt, blur sliderState
+	opts                               settings
+	appliedDirt, appliedBlur           int
+	crop                               image.Rectangle
+	alpha                              bool
+	tone                               int
+	showOrig, eraseMode, drag          bool
+	start, last                        point
+	msg                                string
+	history                            photoHistory
+	held                               pointer.ID
 }
 
 func newPhoto(a Asset, im *image.NRGBA) *photoEditor {
-	p := &photoEditor{meta: a, orig: im}
+	p := &photoEditor{meta: a, src: resize(im, 2400)}
+	p.original = paint.NewImageOp(p.src)
+	initial := normal
+	dirt, blur := 0, 0
+	if a.Recipe != nil {
+		initial, p.alpha = a.Recipe.Options, a.Recipe.Alpha
+		dirt, blur = a.Recipe.Dirt, a.Recipe.Blur
+	} else if !im.Opaque() || a.ID != "" {
+		initial = neutral
+		p.alpha = !im.Opaque()
+	}
 	p.name.MaxLen = 100
 	p.name.SetText(a.Name)
 	p.width.Filter = "0123456789.,"
 	p.width.MaxLen = 6
 	p.width.SetText(fmt.Sprintf("%.1f", a.Width))
-	p.reset()
+	p.tone = initial.Tone
+	p.panel().sync(initial, dirt, blur)
 	return p
 }
-func (p *photoEditor) reset() {
-	p.clean.Value = float32(normal.Clean) / 80
-	p.noise.Value = float32(normal.Noise) / 16
-	p.strength.Value = float32(normal.Strength-50) / 150
-	p.raw = !p.orig.Opaque() || p.meta.ID != ""
-	p.src = resize(p.orig, 2400)
-	p.preview = nil
+func (p *photoEditor) panel() filterPanel {
+	return filterPanel{&p.clean, &p.noise, &p.strength, &p.dirt, &p.blur}
+}
+
+// Quarter turns only rearrange pixels.
+func (p *photoEditor) rotate(clockwise bool) {
+	orientation := 8
+	if clockwise {
+		orientation = 6
+	}
+	p.src = orient(p.src, orientation)
 	p.original = paint.NewImageOp(p.src)
+	p.preview = nil
 	p.msg = ""
-	p.eraseMode = false
-	p.showOrig = false
-	p.drag = false
-	p.tone = 0
+	p.update()
 }
 func (p *photoEditor) update() {
-	cur := settings{int(math.Round(float64(p.clean.Value) * 80)), int(math.Round(float64(p.noise.Value) * 16)), 50 + int(math.Round(float64(p.strength.Value)*150)), p.raw, p.tone}
-	if p.preview == nil || cur != p.opts {
-		p.preview = process(p.src, cur)
+	cur, dirt, blur := p.panel().values(p.tone)
+	if p.preview == nil || cur != p.opts || dirt != p.appliedDirt || blur != p.appliedBlur {
+		p.preview = filtered(p.src, cur, p.alpha)
+		// Apply texture in the same trimmed coordinates as on the page.
+		p.crop, _ = inkBounds(p.preview)
+		if !p.crop.Empty() && (dirt != 0 || blur != 0) {
+			key := inkKey{src: resize(p.preview.SubImage(p.crop), 2400), dirt: dirt, blur: blur}
+			draw.Draw(p.preview, p.crop, key.render(), image.Point{}, draw.Src)
+		}
+		p.appliedDirt, p.appliedBlur = dirt, blur
 		p.pic = paint.NewImageOp(p.preview)
 		p.opts = cur
 	}
@@ -66,7 +90,9 @@ func (p *photoEditor) save(u *UI, insert bool) {
 		p.msg = tr.enterWidth
 		return
 	}
-	img, e := trim(p.preview)
+	p.update()
+	crop := p.crop
+	_, e = inkBounds(p.preview)
 	if e != nil {
 		p.msg = e.Error()
 		return
@@ -74,7 +100,8 @@ func (p *photoEditor) save(u *UI, insert bool) {
 	a := p.meta
 	a.Width = width
 	a.Name = strings.TrimSpace(p.name.Text())
-	a, e = u.lib.save(a, img)
+	a.Recipe = &recipe{p.opts, crop, p.alpha, p.appliedDirt, p.appliedBlur}
+	a, e = u.lib.saveImage(a, resize(p.preview.SubImage(crop), 2400), p.src)
 	if e != nil {
 		p.msg = e.Error()
 		return
@@ -82,6 +109,7 @@ func (p *photoEditor) save(u *UI, insert bool) {
 	if u.fail(u.reload()) {
 		return
 	}
+	u.showLayouts = false
 	u.search.SetText("")
 	u.edit = nil
 	u.notice(fmt.Sprintf(tr.savedToLibrary, a.Name))
@@ -130,42 +158,13 @@ func (p *photoEditor) layout(s surface) {
 	s.input(x+179, 157, w-179, 35, &p.width, "40", false)
 	s.box(x, 211, w, 1, 0, edge)
 	s.label(x, 222, w, 30, 17, tr.processing, ink, true)
-	if s.button("clean", x, 262, 158, 34, tr.removeBackground, nil, sel(!p.raw)) {
-		p.raw = false
-	}
-	if s.button("raw", x+164, 262, 110, 34, tr.asIs, nil, sel(p.raw)) {
-		p.raw = true
-	}
-	for i, item := range []struct {
-		name    string
-		v       *widget.Float
-		display int
-	}{
-		{tr.backgroundRemoval, &p.clean, int(p.clean.Value*80 + .5)}, {tr.removeSpecks, &p.noise, int(p.noise.Value*16 + .5)}, {tr.saturation, &p.strength, 50 + int(p.strength.Value*150+.5)},
-	} {
-		y := 312 + float64(i)*63
-		if item.v == &p.strength {
-			s.tourTarget("contrast", x, y, w, 50)
-		}
-		s.label(x, y, 193, 23, 13, item.name, ink, false)
-		s.mid(x+202, y, 72, 23, 13, fmt.Sprint(item.display), blue, true)
-		g := s
-		if p.raw {
-			g.ctx = s.Disabled()
-		}
-		g.slider(x, y+24, w, item.v)
-	}
-	if s.button("ink", x, 499, w, 33, []string{tr.allInk, tr.blueInk, tr.blackInk}[p.tone], nil, chosen) {
-		p.tone = (p.tone + 1) % 3
-		p.raw = false
+	if p.panel().layout(s, x, 255, w, 50, &p.tone, "photo") {
+		p.showOrig = false
+		p.msg = ""
 	}
 	p.update()
-	if s.button("reset", x, 539, w, 32, tr.reset, iReset, light) {
-		p.reset()
-		p.update()
-	}
 	if p.meta.ID != "" {
-		if s.button("png", x, 578, 128, 32, tr.exportPNG, iSave, light) {
+		if s.button("png", x, 585, 128, 32, tr.exportPNG, iSave, light) {
 			u.after = func() {
 				clean, e := trim(p.preview)
 				if u.fail(e) {
@@ -182,7 +181,7 @@ func (p *photoEditor) layout(s surface) {
 				})
 			}
 		}
-		if s.button("drop", x+137, 578, 137, 32, tr.deleteImage, iDelete, alert) {
+		if s.button("drop", x+137, 585, 137, 32, tr.deleteImage, iDelete, alert) {
 			u.after = func() {
 				u.ask(fmt.Sprintf(tr.confirmDelete, p.meta.Name), tr.deleteImage, func() {
 					if !u.fail(u.lib.remove(p.meta.ID)) {
@@ -201,6 +200,16 @@ func (p *photoEditor) layout(s surface) {
 	if s.button("eraser", 156, 80, 114, 34, tr.eraser, iPen, sel(p.eraseMode)) {
 		p.eraseMode = true
 		p.showOrig = false
+	}
+	turnWidth, left, right := 122.0, tr.turnLeft, tr.turnRight
+	if x-200 < 284+2*turnWidth+16 {
+		turnWidth, left, right = 78, "90°", "90°"
+	}
+	if s.button("rotateLeft", 284, 80, turnWidth, 34, left, iRotateLeft, enabled(light, !p.drag)) {
+		p.rotate(false)
+	}
+	if s.button("rotateRight", 292+turnWidth, 80, turnWidth, 34, right, iRotateRight, enabled(light, !p.drag)) {
+		p.rotate(true)
 	}
 	if s.button("compare", x-200, 80, 160, 34, map[bool]string{true: tr.result, false: tr.original}[p.showOrig], iPic, light) {
 		p.showOrig = !p.showOrig

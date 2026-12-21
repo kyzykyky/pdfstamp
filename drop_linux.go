@@ -25,6 +25,7 @@ var linuxDropTarget atomic.Pointer[UI]
 func (u *UI) trackWindow(ev any) {
 	switch v := ev.(type) {
 	case app.X11ViewEvent:
+		waylandActive = false
 		u.stopDrops()
 		if !v.Valid() {
 			return
@@ -37,6 +38,7 @@ func (u *UI) trackWindow(ev any) {
 		u.detachDrop = func() { linuxDropTarget.Store(nil); signal.Close() }
 		go func() { defer stop.Close(); C.pdfstampX11(C.uintptr_t(v.Window), C.int(stop.Fd())) }()
 	case app.WaylandViewEvent:
+		waylandActive = true
 		linuxDropTarget.Store(nil)
 		if !v.Valid() {
 			return
@@ -51,6 +53,9 @@ func dropURIs(data string) {
 	if u == nil {
 		return
 	}
+	u.queueDrop(uriPath(data))
+}
+func uriPath(data string) string {
 	var path string
 	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimSpace(line)
@@ -59,12 +64,11 @@ func dropURIs(data string) {
 		}
 		uri, err := url.Parse(line)
 		if err != nil || uri.Scheme != "file" || (uri.Host != "" && uri.Host != "localhost") || !strings.HasPrefix(uri.Path, "/") || path != "" {
-			u.queueDrop("")
-			return
+			return ""
 		}
 		path = uri.Path
 	}
-	u.queueDrop(path)
+	return path
 }
 
 //export pdfstampURIs

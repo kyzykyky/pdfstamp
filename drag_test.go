@@ -185,7 +185,7 @@ func TestDragFrames(t *testing.T) {
 			check(t, e)
 			check(t, b.reload())
 			b.frame()
-			b.queue(pointer.Press, point{59, 300}, 2)
+			b.queue(pointer.Press, point{59, 338}, 2)
 			b.frame()
 			cursor = b.screen(point{215, 430})
 			b.queue(pointer.Move, cursor.sub(point{200, 90}), 2)
@@ -218,7 +218,7 @@ func TestSearchPosition(t *testing.T) {
 			}
 			im := b.capture(name)
 			top, bottom := im.Rect.Dy(), 0
-			for y := int(178 * dp); y < int(211*dp); y++ {
+			for y := int(216 * dp); y < int(249*dp); y++ {
 				for x := int(51 * dp); x < int(217*dp); x++ {
 					if im.RGBAAt(x, y).R < 172 {
 						top = min(top, y)
@@ -227,8 +227,8 @@ func TestSearchPosition(t *testing.T) {
 				}
 			}
 			center := float64(top+bottom+1) * .5 / dp
-			t.Log(dp, name, center, "expected 194.5")
-			if math.Abs(center-194.5) > 1.75 {
+			t.Log(dp, name, center, "expected 232.5")
+			if math.Abs(center-232.5) > 1.75 {
 				t.Errorf("%s is not vertically centered at scale %.2f", name, dp)
 			}
 		}

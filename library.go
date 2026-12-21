@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 )
@@ -23,13 +22,18 @@ type Asset struct {
 	Created, Used int64
 	Count         int
 	Thumb         []byte
+	Recipe        *recipe `json:",omitempty"`
 }
 type Library struct {
-	db   *bolt.DB
-	path string
+	db       *bolt.DB
+	path     string
+	autosave bool
 }
 
+var preferences = []byte("preferences-v1")
+var autosaveKey = []byte("layout-autosave")
 var assets = []byte("library-v1")
+var sources = []byte("sources-v1")
 var pictures = []byte("pictures-v1")
 
 func storagePath() (string, error) {
@@ -63,19 +67,21 @@ func openLibrary(dir string) (*Library, error) {
 	if err != nil {
 		return nil, err
 	}
+	l := &Library{db: db, path: path}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, key := range [][]byte{assets, pictures} {
+		for _, key := range [][]byte{assets, pictures, sources, preferences} {
 			if _, err := tx.CreateBucketIfNotExists(key); err != nil {
 				return err
 			}
 		}
+		l.autosave = string(tx.Bucket(preferences).Get(autosaveKey)) != "off"
 		return nil
 	})
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Library{db, path}, nil
+	return l, nil
 }
 func putMeta(tx *bolt.Tx, a Asset) error {
 	v, err := json.Marshal(a)
@@ -85,6 +91,18 @@ func putMeta(tx *bolt.Tx, a Asset) error {
 	return tx.Bucket(assets).Put([]byte(a.ID), v)
 }
 func (l *Library) save(a Asset, img image.Image) (Asset, error) {
+	a.Recipe = nil
+	return l.saveImage(a, img, nil)
+}
+func (l *Library) saveImage(a Asset, img image.Image, source *image.NRGBA) (Asset, error) {
+	var original []byte
+	if source != nil {
+		var err error
+		original, err = encodePNG(source)
+		if err != nil {
+			return a, err
+		}
+	}
 	a.Name = strings.TrimSpace(a.Name)
 	if a.Name == "" || len([]rune(a.Name)) > 100 {
 		return a, errors.New(tr.invalidName)
@@ -108,6 +126,13 @@ func (l *Library) save(a Asset, img image.Image) (Asset, error) {
 			a.ID = fmt.Sprintf("%016x", id)
 			a.Created = time.Now().UnixNano()
 		}
+		if original != nil {
+			if e := tx.Bucket(sources).Put([]byte(a.ID), original); e != nil {
+				return e
+			}
+		} else if e := tx.Bucket(sources).Delete([]byte(a.ID)); e != nil {
+			return e
+		}
 		if e := tx.Bucket(pictures).Put([]byte(a.ID), data); e != nil {
 			return e
 		}
@@ -116,8 +141,11 @@ func (l *Library) save(a Asset, img image.Image) (Asset, error) {
 	return a, err
 }
 func (l *Library) load(id string) (im *image.NRGBA, err error) {
+	return l.loadPNG(pictures, id)
+}
+func (l *Library) loadPNG(bucket []byte, id string) (im *image.NRGBA, err error) {
 	err = l.db.View(func(tx *bolt.Tx) error {
-		img, e := png.Decode(bytes.NewReader(tx.Bucket(pictures).Get([]byte(id))))
+		img, e := png.Decode(bytes.NewReader(tx.Bucket(bucket).Get([]byte(id))))
 		if e != nil {
 			return e
 		}
@@ -142,6 +170,9 @@ func (l *Library) remove(id string) error {
 		if err := tx.Bucket(assets).Delete([]byte(id)); err != nil {
 			return err
 		}
+		if e := tx.Bucket(sources).Delete([]byte(id)); e != nil {
+			return e
+		}
 		return tx.Bucket(pictures).Delete([]byte(id))
 	})
 }
@@ -157,30 +188,6 @@ func (l *Library) list() (out []Asset, err error) {
 		})
 	})
 	return
-}
-func filter(all []Asset, q string, order int) []Asset {
-	q = strings.ToLower(strings.TrimSpace(q))
-	var out []Asset
-	for _, a := range all {
-		if strings.Contains(strings.ToLower(a.Name), q) {
-			out = append(out, a)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		switch order {
-		case 1:
-			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
-		case 2:
-			return a.Created > b.Created
-		case 3:
-			if a.Count != b.Count {
-				return a.Count > b.Count
-			}
-		}
-		return max(a.Created, a.Used) > max(b.Created, b.Used)
-	})
-	return out
 }
 
 // Portable exchange format. The archive stores cleaned pictures only, never source photos or documents.

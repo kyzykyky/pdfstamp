@@ -2,6 +2,7 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
+#include <X11/extensions/Xfixes.h>
 #include <poll.h>
 #include <errno.h>
 #include "_cgo_export.h"
@@ -35,6 +36,9 @@ void pdfstampX11(uintptr_t window,int stop) {
     XChangeProperty(d,proxy,aware,XA_ATOM,32,PropModeReplace,(unsigned char*)&version,1);
     XChangeProperty(d,target,proxyKey,XA_WINDOW,32,PropModeReplace,(unsigned char*)&proxy,1);
     XChangeProperty(d,target,aware,XA_ATOM,32,PropModeReplace,(unsigned char*)&version,1);
+    int base=-1,error;
+    if(XFixesQueryExtension(d,&base,&error))
+        XFixesSelectSelectionInput(d,proxy,ATOM("CLIPBOARD"),XFixesSetSelectionOwnerNotifyMask);
     XFlush(d);
     Window src=None;
     int accept=0;
@@ -47,6 +51,7 @@ void pdfstampX11(uintptr_t window,int stop) {
         }
         XEvent e;
         XNextEvent(d,&e);
+        if(base>=0 && e.type==base+XFixesSelectionNotify){pdfstampClipboardChanged();continue;}
         Atom type;
         int fmt;
         unsigned long n,left;

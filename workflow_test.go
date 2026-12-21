@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func check(t *testing.T, e error) {
@@ -55,7 +56,7 @@ func TestImages(t *testing.T) {
 	}
 	clear(empty.Pix)
 	empty.SetNRGBA(25, 19, color.NRGBA{14, 56, 129, 155})
-	got, e := trim(process(empty, settings{Raw: true}))
+	got, e := trim(process(empty, neutral))
 	check(t, e)
 	if got.Rect.Dx() != 1 || got.NRGBAAt(0, 0).A != 155 {
 		t.Fatal("alpha")
@@ -82,7 +83,7 @@ func TestLibrary(t *testing.T) {
 	defer l.db.Close()
 	all, e := l.list()
 	check(t, e)
-	if len(all) != 2 || filter(all, "", 0)[0].ID != a.ID || len(filter(all, "аЛьФ", 1)) != 1 {
+	if len(all) != 2 || filter(all, "", libraryOrder{}, time.Now())[0].ID != a.ID || len(filter(all, "аЛьФ", libraryOrder{sort: byName}, time.Now())) != 1 {
 		t.Fatal("history or search")
 	}
 	data, e := l.load(a.ID)
@@ -103,7 +104,7 @@ func TestLibrary(t *testing.T) {
 	check(t, e)
 	all, e = l.list()
 	check(t, e)
-	if result != (importResult{added: 1, skipped: 1}) || len(all) != 2 || len(filter(all, "нов", 0)) != 1 {
+	if result != (importResult{added: 1, skipped: 1}) || len(all) != 2 || len(filter(all, "нов", libraryOrder{}, time.Now())) != 1 {
 		t.Fatal("archive", result)
 	}
 	result, e = l.restore(backup)

@@ -2,28 +2,37 @@ package main
 
 // Both catalogs use the same fields. User content never passes through translation.
 type catalog struct {
-	dropOne, dropBusy, dropInvalid                                                                   string
-	errorTitle                                                                                       string
-	confirmTitle                                                                                     string
-	replaceFile                                                                                      string
-	saveFile                                                                                         string
-	homeDir                                                                                          string
-	downloadsDir                                                                                     string
-	desktopDir                                                                                       string
-	docsDir                                                                                          string
-	fileName                                                                                         string
-	folderName                                                                                       string
-	makeFolder                                                                                       string
-	folderPath                                                                                       string
-	emptyFolder                                                                                      string
-	readingDir                                                                                       string
-	badName                                                                                          string
-	formats                                                                                          string
-	goPath                                                                                           string
-	exitApp                                                                                          string
-	unsavedChanges, discardExit, keepEditing                                                         string
-	bothEditors                                                                                      string
-	undo, redo, cut, copyItem, paste, move, zoom, wheel, arrows, cancelDrag, documentKeys, photoKeys string
+	autosaveOff, clearLayoutsTitle, clearLayoutsBody, clearActive, clearLayouts, clearedLayouts                                                               string
+	oldest, updatedFirst, addedPeriod, allTime, lastWeek, lastMonth, olderMonth, olderYear, sortTitle                                                         string
+	closeLayout, discardLayout, yes, no                                                                                                                       string
+	imagesTab, layoutsTab, layoutSaved, layoutOpened, layoutError, noLayouts, layoutHint, deleteLayout, confirmLayout, layoutDetails, saveSource, layoutLocal string
+	objects, objectCount, objectPage, sheetGrain, insertAction, insertOn                                                                                      string
+	turnLeft, turnRight                                                                                                                                       string
+	askPasteFile, askPasteImage, clipPhotoName                                                                                                                string
+	previewUnavailable                                                                                                                                        string
+	dirt, blur, fromClipboard, clipEmpty, clipImage, clipFile, clipBusy, clipLoading, clipExcel, clipHint                                                     string
+	dropOne, dropBusy, dropInvalid                                                                                                                            string
+	errorTitle                                                                                                                                                string
+	confirmTitle                                                                                                                                              string
+	replaceFile                                                                                                                                               string
+	saveFile                                                                                                                                                  string
+	homeDir                                                                                                                                                   string
+	downloadsDir                                                                                                                                              string
+	desktopDir                                                                                                                                                string
+	docsDir                                                                                                                                                   string
+	fileName                                                                                                                                                  string
+	folderName                                                                                                                                                string
+	makeFolder                                                                                                                                                string
+	folderPath                                                                                                                                                string
+	emptyFolder                                                                                                                                               string
+	readingDir                                                                                                                                                string
+	badName                                                                                                                                                   string
+	formats                                                                                                                                                   string
+	goPath                                                                                                                                                    string
+	exitApp                                                                                                                                                   string
+	unsavedChanges, discardExit, keepEditing                                                                                                                  string
+	bothEditors                                                                                                                                               string
+	undo, redo, cut, copyItem, paste, move, zoom, wheel, arrows, cancelDrag, documentKeys, photoKeys                                                          string
 	// Workspace
 	libraryUnavailable, confirmClose, demoFailed, confirmOpen, openDocument   string
 	documentFilter, signedPDF, saveCopy, confirmReplace, pageSuffix           string
@@ -44,11 +53,12 @@ type catalog struct {
 	sendBack, duplicate, removeFromPage                                          string
 
 	// Image editor
-	enterWidth, savedToLibrary, back, newImage, editImage, saveToLibrary         string
-	saveAndInsert, name, nameHint, pageWidth, processing, removeBackground, asIs string
-	backgroundRemoval, removeSpecks, saturation, allInk, blueInk, blackInk       string
-	reset, exportPNG, pngSaved, deleteImage, confirmDelete, imageDeleted, crop   string
-	eraser, result, original, cropHint, eraseHint, transparencyHint              string
+	enterWidth, savedToLibrary, back, newImage, editImage, saveToLibrary   string
+	thisCopy, resetFilters                                                 string
+	saveAndInsert, name, nameHint, pageWidth, processing                   string
+	backgroundRemoval, removeSpecks, saturation, allInk, blueInk, blackInk string
+	exportPNG, pngSaved, deleteImage, confirmDelete, imageDeleted, crop    string
+	eraser, result, original, cropHint, eraseHint, transparencyHint        string
 
 	// Excel import
 	importExcel, converted, preparingPDF, cleaningUp, workbookUnchanged, cancel  string

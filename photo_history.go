@@ -12,7 +12,7 @@ type photoState struct {
 	src                    *image.NRGBA
 	clean, noise, strength float32
 	tone                   int
-	raw                    bool
+	dirt, blur             float32
 }
 
 type photoHistory struct {
@@ -21,11 +21,12 @@ type photoHistory struct {
 }
 
 func (p *photoEditor) state() photoState {
-	return photoState{p.src, p.clean.Value, p.noise.Value, p.strength.Value, p.tone, p.raw}
+	return photoState{p.src, p.clean.Value, p.noise.Value, p.strength.Value, p.tone, p.dirt.Value, p.blur.Value}
 }
 
 func (p *photoEditor) restore(st photoState) {
-	p.src, p.raw, p.tone = st.src, st.raw, st.tone
+	p.src, p.tone = st.src, st.tone
+	p.dirt.Value, p.blur.Value = st.dirt, st.blur
 	p.clean.Value, p.noise.Value, p.strength.Value = st.clean, st.noise, st.strength
 	p.drag, p.showOrig, p.msg = false, false, ""
 	p.original = paint.NewImageOp(p.src)
@@ -55,7 +56,7 @@ func pushPhoto(stack []photoState, state photoState) []photoState {
 
 func (p *photoEditor) recordEdit(before photoState) {
 	h := &p.history
-	if p.drag || p.clean.Dragging() || p.noise.Dragging() || p.strength.Dragging() {
+	if p.drag || p.panel().dragging() {
 		if h.pending == nil {
 			h.pending = &before
 		}

@@ -119,7 +119,7 @@ func convertWorkbook(parent context.Context, path string, mode printMode) (*Docu
 	return choice.convert(parent, path, mode)
 }
 
-func (o officeChoice) convert(parent context.Context, path string, mode printMode) (*Document, error) {
+func (o officeChoice) convert(parent context.Context, path string, mode printMode) (doc *Document, resultErr error) {
 	if !isWorkbook(path) || mode < fitWidth || mode > fromWorkbook {
 		return nil, errors.New(tr.expectedWorkbook)
 	}
@@ -127,6 +127,11 @@ func (o officeChoice) convert(parent context.Context, path string, mode printMod
 		return nil, err
 	}
 	data, err := readLimit(path, 64<<20)
+	defer func() {
+		if doc != nil && resultErr == nil {
+			doc.book = data
+		}
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -234,8 +239,7 @@ func convertCalc(ctx context.Context, tmp, path, name, exe string, data []byte, 
 	if err != nil {
 		return nil, err
 	}
-	// Cera retains the PDF bytes. Only the original filename survives outside
-	// the temporary directory, for the window title and the suggested Save As.
+	// Keep the converted PDF independent of the temporary directory.
 	d, err := parsePDF(path, pdf)
 	if err == nil && mode == fitWidth {
 		return trimOverflow(ctx, d)

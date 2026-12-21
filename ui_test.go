@@ -120,7 +120,7 @@ func TestWorkspace(t *testing.T) {
 		t.Fatal("insert")
 	}
 	frame("placed")
-	drag(point{56, 299}, screen(point{375, 202}))
+	drag(point{56, 337}, screen(point{375, 202}))
 	if len(d.Items) != 4 || d.current().Pos.sub(point{375, 202}).len() > 1 {
 		t.Fatal("drag from library", len(d.Items), d.current().Pos)
 	}
@@ -142,7 +142,7 @@ func TestWorkspace(t *testing.T) {
 	if len(d.Items) != 3 || len(u.assets) != 1 {
 		t.Fatal("remove placement")
 	}
-	click(point{225, 303})
+	click(point{225, 341})
 	if u.edit == nil || u.edit.meta.ID == "" {
 		t.Fatal("edit asset")
 	}

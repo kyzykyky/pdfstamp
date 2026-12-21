@@ -74,7 +74,7 @@ func (u *UI) importPanel(s surface) {
 		case res := <-job.done:
 			u.importing = nil
 			if !job.stopping && res.err == nil {
-				u.setDoc(res.doc)
+				u.trackLayout(res.doc)
 				u.notice(fmt.Sprintf(tr.converted, job.office.name(), res.doc.PDF.NumPages()))
 			} else if !job.stopping && !errors.Is(res.err, context.Canceled) {
 				u.after = func() { u.fail(res.err) }

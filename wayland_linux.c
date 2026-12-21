@@ -12,11 +12,15 @@ static struct wl_surface *target;
 static struct wl_data_device_manager *manager;
 static struct wl_seat *seat;
 static struct wl_data_device *device;
-static struct wl_data_offer *drag;
+static struct wl_data_offer *drag,*clipboard;
 static const char mime[]="text/uri-list";
 
+static const char *targets[]={"text/uri-list","image/png","image/jpeg","image/bmp","image/tiff","image/webp",NULL};
 static void format(void *ctx,struct wl_data_offer *o,const char *type){
-    if(!strcmp(type,mime))wl_data_offer_set_user_data(o,o);
+    const char *old=wl_data_offer_get_user_data(o);
+    for(int i=0;targets[i]&&targets[i]!=old;i++){
+        if(!strcmp(type,targets[i])){wl_data_offer_set_user_data(o,(void*)targets[i]);break;}
+    }
 }
 static void actions(void *ctx,struct wl_data_offer *o,uint32_t value){}
 static const struct wl_data_offer_listener formats={format,actions,actions};
@@ -31,7 +35,7 @@ static void enter(void *ctx,struct wl_data_device *d,uint32_t serial,struct wl_s
                   wl_fixed_t x,wl_fixed_t y,struct wl_data_offer *o){
     leave(ctx,d);
     if(!o)return;
-    if(s!=target||!wl_data_offer_get_user_data(o)){
+    if(s!=target||wl_data_offer_get_user_data(o)!=targets[0]){
         wl_data_offer_destroy(o);
         return;
     }
@@ -53,7 +57,9 @@ static void drop(void *ctx,struct wl_data_device *d){
     leave(ctx,d);
 }
 static void selection(void *ctx,struct wl_data_device *d,struct wl_data_offer *o){
-    if(o)wl_data_offer_destroy(o);
+    if(clipboard)wl_data_offer_destroy(clipboard);
+    clipboard=o;
+    pdfstampClipboardChanged();
 }
 static const struct wl_data_device_listener events={offer,enter,leave,motion,drop,selection};
 static void global(void *ctx,struct wl_registry *r,uint32_t id,const char *name,uint32_t version){
@@ -74,4 +80,12 @@ void pdfstampWayland(void *display,void *surface){
         r=wl_display_get_registry(display);
         wl_registry_add_listener(r,&registry,NULL);
     }
+}
+
+int pdfstampReceive(int fd){
+    if(!clipboard)return 0;
+    const char *type=wl_data_offer_get_user_data(clipboard);
+    if(!type)return 0;
+    wl_data_offer_receive(clipboard,type,fd);
+    return type==targets[0]?1:2;
 }

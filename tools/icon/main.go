@@ -5,6 +5,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	xdraw "golang.org/x/image/draw"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
 	"image"
 	"image/color"
 	"image/draw"
@@ -19,35 +23,7 @@ func check(err error) {
 	}
 }
 func main() {
-	src := image.NewNRGBA(image.Rect(0, 0, 1024, 1024))
-	for y := range 1024 {
-		for x := range 1024 {
-			a, b := float64(x)/10.24, float64(y)/10.24
-			if math.Hypot(max(0, math.Abs(a-50)-30), max(0, math.Abs(b-50)-30)) > 19 {
-				continue
-			}
-			c := color.NRGBA{R: 19, G: 41, B: 64, A: 255}
-			if a > 23 && a < 72 && b > 17 && b < 81 && a-b < 39 {
-				c = color.NRGBA{R: 248, G: 252, B: 255, A: 255}
-			}
-			if a > 55 && a < 72 && b < 34 && b > 17 && a-b < 39 {
-				c = color.NRGBA{R: 188, G: 214, B: 252, A: 255}
-			}
-			if a > 31 && a < 50 && b > 29 && b < 34 || a > 31 && a < 58 && b > 42 && b < 46 || a > 31 && a < 45 && b > 53 && b < 57 {
-				c = color.NRGBA{R: 38, G: 94, B: 215, A: 255}
-			}
-			if math.Hypot(a-66, b-67) < 22 {
-				c = color.NRGBA{R: 19, G: 41, B: 64, A: 255}
-			}
-			if math.Hypot(a-66, b-67) < 18.7 {
-				c = color.NRGBA{R: 112, G: 228, B: 200, A: 255}
-			}
-			if math.Hypot(max(0, math.Abs(a-59)-4), math.Abs(b-a-8)) < 2.8 && a > 54 && a <= 64 || math.Abs(b+a-135) < 3.3 && a > 63 && a < 78 {
-				c = color.NRGBA{R: 19, G: 41, B: 64, A: 255}
-			}
-			src.SetNRGBA(x, y, c)
-		}
-	}
+	src := seal()
 	check(os.MkdirAll("packaging", 0755))
 	file, err := os.Create("packaging/icon.png")
 	check(err)
@@ -67,4 +43,56 @@ func main() {
 		write([2]uint32{uint32(body.Len() - start), uint32(6 + 16*len(sizes) + start)})
 	}
 	check(os.WriteFile("packaging/icon.ico", append(hdr.Bytes(), body.Bytes()...), 0644))
+}
+
+// Render the seal at full resolution, then sample the same design for the ICO.
+func seal() *image.NRGBA {
+	src := image.NewNRGBA(image.Rect(0, 0, 1024, 1024))
+	blue := color.NRGBA{14, 72, 182, 255}
+	paper := color.NRGBA{250, 253, 255, 255}
+	for y := range 1024 {
+		for x := range 1024 {
+			a, b := float64(x)-511.5, float64(y)-511.5
+			r, t := math.Hypot(a, b), math.Atan2(b, a)
+			if r > 508 {
+				continue
+			}
+			c := paper
+			wave := math.Sin(32*t) * 22
+			if (r > 453 && r < 492) || (r > 351 && r < 373) || math.Abs(r-412-wave) < 7 || math.Abs(r-412+wave) < 7 ||
+				(math.Abs(b-44) < 9 && math.Abs(a) < 263) {
+				c = blue
+			}
+			for _, sy := range []float64{-254, 254} {
+				for _, sx := range []float64{-96, 0, 96} {
+					size := 46.
+					if sx != 0 {
+						size = 28
+					}
+					if math.Sqrt(math.Abs(a-sx))+math.Sqrt(math.Abs(b-sy)) < math.Sqrt(size) {
+						c = blue
+					}
+				}
+			}
+			src.SetNRGBA(x, y, c)
+		}
+	}
+	f, err := opentype.Parse(gobold.TTF)
+	check(err)
+	line := func(text string, w, h, cy int) {
+		face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 290, DPI: 72})
+		check(err)
+		defer face.Close()
+		bounds, _ := font.BoundString(face, text)
+		mask := image.NewNRGBA(image.Rect(0, 0, (bounds.Max.X-bounds.Min.X).Ceil()+2, (bounds.Max.Y-bounds.Min.Y).Ceil()+2))
+		d := font.Drawer{Dst: mask, Src: image.NewUniform(blue), Face: face, Dot: fixed.P(1, 1).Sub(bounds.Min)}
+		d.DrawString(text)
+		xdraw.CatmullRom.Scale(src, image.Rect(512-w/2, cy-h/2, 512+w/2, cy+h/2), mask, mask.Bounds(), draw.Over, nil)
+	}
+	line("PDF", 560, 196, 436)
+	line("Stamp", 518, 134, 646)
+	out := image.NewNRGBA(src.Rect)
+	s, c := math.Sincos(11 * math.Pi / 180)
+	xdraw.CatmullRom.Transform(out, [6]float64{c, s, 512 * (1 - c - s), -s, c, 512 * (1 - c + s)}, src, src.Rect, draw.Src, nil)
+	return out
 }

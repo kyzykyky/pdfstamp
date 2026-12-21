@@ -142,7 +142,7 @@ func (u *UI) shortcutPanel(s surface) {
 	pdf(tr.savePage, mod, "Shift", "S")
 	pdf(tr.cut, mod, "X")
 	pdf(tr.copyItem, mod, "C")
-	pdf(tr.paste, mod, "V")
+	pdf(tr.clipHint, mod, "V")
 	pdf(tr.duplicate, mod, "D")
 	pdf(tr.removeFromPage, "Del")
 	pdf(tr.move, tr.arrows)

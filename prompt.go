@@ -22,6 +22,7 @@ func (s surface) shade(tag any) clip.Stack {
 type promptPanel struct {
 	title, body, action string
 	accept              func()
+	destructive         bool
 	scroll              widget.List
 }
 
@@ -52,7 +53,11 @@ func (p *promptPanel) layout(s surface) {
 	if p.accept != nil && s.button("promptBack", x+188, y+174, 136, 38, tr.cancel, nil, light) {
 		cancel = true
 	}
-	ok := s.button("promptOK", x+336, y+174, 178, 38, p.action, nil, primary)
+	style := primary
+	if p.destructive {
+		style = alert
+	}
+	ok := s.button("promptOK", x+336, y+174, 178, 38, p.action, nil, style)
 	if pressed(s, key.NameEscape, 0) || cancel {
 		u.prompt = nil
 		u.wake()

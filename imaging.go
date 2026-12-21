@@ -35,6 +35,9 @@ func readImage(path string) (*image.NRGBA, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeImage(b)
+}
+func decodeImage(b []byte) (*image.NRGBA, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return nil, err
@@ -126,10 +129,11 @@ func encodePNG(src image.Image) ([]byte, error) {
 
 type settings struct {
 	Clean, Noise, Strength int
-	Raw                    bool
-	Tone                   int
+
+	Tone int
 }
 
+var neutral = settings{Strength: 100}
 var normal = settings{Clean: 14, Noise: 2, Strength: 108}
 
 type level [3]float64
@@ -179,8 +183,8 @@ func paper(src *image.NRGBA) (int, int, []level) {
 // Output is straight-alpha. Estimate how much ink contributed to each pixel,
 // then remove the paper contribution from RGB to avoid a white fringe.
 func process(src *image.NRGBA, opt settings) *image.NRGBA {
-	if opt.Raw {
-		return resize(src, max(src.Rect.Dx(), src.Rect.Dy()))
+	if opt.Clean == 0 {
+		return keepPaper(src, opt)
 	}
 	dst := image.NewNRGBA(src.Rect)
 	step, nx, grid := paper(src)
@@ -269,7 +273,7 @@ func despeckle(b *image.NRGBA, noise int) {
 	}
 }
 
-func trim(im *image.NRGBA) (*image.NRGBA, error) {
+func inkBounds(im *image.NRGBA) (image.Rectangle, error) {
 	r := im.Rect
 	left, top, right, bottom := r.Max.X, r.Max.Y, -1, -1
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -284,9 +288,16 @@ func trim(im *image.NRGBA) (*image.NRGBA, error) {
 		}
 	}
 	if left > right {
-		return nil, errors.New(tr.noInk)
+		return image.Rectangle{}, errors.New(tr.noInk)
 	}
-	return resize(im.SubImage(image.Rect(left, top, right+1, bottom+1)), max(r.Dx(), r.Dy())), nil
+	return image.Rect(left, top, right+1, bottom+1), nil
+}
+func trim(im *image.NRGBA) (*image.NRGBA, error) {
+	r, err := inkBounds(im)
+	if err != nil {
+		return nil, err
+	}
+	return resize(im.SubImage(r), max(r.Dx(), r.Dy())), nil
 }
 
 func erase(im *image.NRGBA, center image.Point, r int) {

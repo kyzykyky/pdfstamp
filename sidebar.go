@@ -25,32 +25,52 @@ type row struct {
 
 func (u *UI) library(s surface) {
 	s.box(0, 0, s.w, s.h, 0, white)
-	s.label(18, 14, 180, 34, 18, tr.library, ink, true)
-	s.box(197, 19, 42, 24, 12, mild)
-	s.mid(197, 19, 42, 24, 12, fmt.Sprint(len(u.assets)), muted, true)
-	if s.button("addAsset", 16, 60, 226, 40, tr.addImage, iAdd, primary) {
+	count := len(u.assets)
+	if u.showLayouts {
+		count = len(u.layouts)
+	}
+	s.label(16, 8, 140, 34, 18, tr.library, ink, true)
+	s.box(163, 13, 40, 24, 12, mild)
+	s.mid(163, 13, 40, 24, 12, fmt.Sprint(count), muted, true)
+	if s.button("libraryMenu", 210, 8, 32, 34, "", iMore, ghost) {
+		u.libraryMenu = true
+	}
+	images := s.button("imagesTab", 16, 50, 116, 33, tr.imagesTab, nil, sel(!u.showLayouts))
+	layouts := s.button("layoutsTab", 136, 50, 106, 33, tr.layoutsTab, nil, sel(u.showLayouts))
+	if images || layouts {
+		s.Execute(key.FocusCmd{})
+		u.showLayouts = layouts
+		if layouts {
+			u.refreshLayouts()
+		}
+	}
+	if u.showLayouts {
+		u.layoutRows(s)
+		return
+	}
+	if s.button("addAsset", 16, 98, 226, 40, tr.addImage, iAdd, primary) {
 		u.after = u.addPhoto
 	}
-	s.input(16, 112, 226, 37, &u.search, tr.searchHint, true)
-	s.ico(18, 164, 18, iSort, muted)
-	if s.button("order", 44, 157, 194, 32, []string{tr.recent, tr.byName, tr.byDate, tr.byUsage}[u.order], nil, light) {
-		u.order = (u.order + 1) % 4
-		u.list.Position = layout.Position{}
+	query := u.search.Text()
+	s.input(16, 150, 226, 37, &u.search, tr.searchHint, true)
+	if query != u.search.Text() {
+		u.resetScroll()
 	}
-	items := filter(u.assets, u.search.Text(), u.order)
+	top := u.orderBar(s)
+	items := filter(u.assets, u.search.Text(), u.imageOrder, s.Now)
 	if len(items) == 0 {
 		if len(u.assets) == 0 {
-			y := min(275, s.h-224)
+			y := min(308, s.h-160)
 			s.circle(129, y, 30, mild)
 			s.ico(114, y-15, 30, iPic, muted)
 			s.mid(6, y+40, 246, 26, 14, tr.noImages, ink, true)
 			s.mid(6, y+70, 246, 22, 12, tr.addStampHint, muted, false)
 			s.mid(6, y+89, 246, 22, 12, tr.addSignatureHint, muted, false)
 		} else {
-			s.mid(4, 244, 250, 32, 14, tr.noMatches, muted, false)
+			s.mid(4, top+4, 250, 32, 14, tr.noMatches, muted, false)
 		}
 	} else {
-		g, t := s.at(0, 202, s.w, s.h-294)
+		g, t := s.at(0, top, s.w, s.h-top-43)
 		material.List(u.theme, &u.list).Layout(g.ctx, len(items), func(gtx ctx, i int) layout.Dimensions {
 			z := g
 			z.ctx = gtx
@@ -61,9 +81,31 @@ func (u *UI) library(s surface) {
 		})
 		t.Pop()
 	}
-	s.box(15, s.h-90, 228, 1, 0, edge)
-	s.mid(6, s.h-85, 246, 29, 12, tr.dragHint, muted, false)
-	if s.button("backup", 15, s.h-49, 112, 34, tr.exportLibrary, iSave, enabled(light, len(u.assets) > 0)) {
+	s.box(15, s.h-42, 228, 1, 0, edge)
+	s.mid(6, s.h-36, 246, 29, 12, tr.dragHint, muted, false)
+}
+func (u *UI) databaseMenu(s surface) {
+	defer clip.Rect{Max: s.Constraints.Max}.Push(s.Ops).Pop()
+	event.Op(s.Ops, &u.libraryMenu)
+	pointer.CursorDefault.Add(s.Ops)
+	s.tourPanel(12, 108, 234, 94)
+	for {
+		raw, ok := s.Event(pointer.Filter{Target: &u.libraryMenu, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		v := s.pointerAt(raw.(pointer.Event))
+		if v.X < 12 || v.X > 246 || v.Y < 108 || v.Y > 202 {
+			u.libraryMenu = false
+			u.wake()
+		}
+	}
+	if pressed(s, key.NameEscape, 0) {
+		u.libraryMenu = false
+		u.wake()
+	}
+	if s.button("backup", 20, 157, 218, 37, tr.exportLibrary, iSave, enabled(light, len(u.assets) > 0)) {
+		u.libraryMenu = false
 		u.after = func() {
 			u.chooseSave(tr.archiveFilename, "pdfstamp", func(path string) {
 				if !u.fail(u.lib.backup(path)) {
@@ -72,7 +114,8 @@ func (u *UI) library(s surface) {
 			})
 		}
 	}
-	if s.button("restore", 133, s.h-49, 110, 34, tr.importLibrary, iImport, light) {
+	if s.button("restore", 20, 116, 218, 37, tr.importLibrary, iImport, light) {
+		u.libraryMenu = false
 		u.after = func() {
 			u.pick(tr.importTitle, "pdfstamp", "", func(path string) {
 				u.ask(tr.confirmImport, tr.importLibrary, func() {
@@ -100,7 +143,9 @@ func (u *UI) assetRow(s surface, a Asset) {
 	s.contain(r.thumb, 21, 12, 55, 54)
 	s.label(88, 10, s.w-138, 27, 13, a.Name, ink, true)
 	label := fmt.Sprintf(tr.imageWidth, a.Width)
-	if a.Used != 0 {
+	if u.imageOrder.sort == newestFirst || u.imageOrder.sort == oldestFirst || u.imageOrder.period != allDates {
+		label += "  ·  " + time.Unix(0, a.Created).Format("02.01.06")
+	} else if a.Used != 0 {
 		label += time.Unix(0, a.Used).Format(tr.lastUsedDate)
 	}
 	s.label(88, 38, s.w-135, 23, 12, label, muted, false)
@@ -145,7 +190,11 @@ func (u *UI) assetRow(s surface, a Asset) {
 						u.after = func() { u.insert(a, &at) }
 					}
 				} else if v.sub(r.start).len() < 6 {
-					u.after = func() { u.insert(a, nil) }
+					if u.doc == nil {
+						u.notice(tr.openFirst)
+					} else {
+						u.after = func() { u.insertion = &insertPopover{asset: a, y: windowPos.Y} }
+					}
 				}
 			}
 			r.pressed = false
@@ -176,8 +225,8 @@ func (u *UI) loadPhoto(path string) {
 	u.edit = newPhoto(Asset{Name: strings.TrimSuffix(name, filepath.Ext(name)), Width: 40}, im)
 }
 func (u *UI) editAsset(a Asset) {
-	im, e := u.lib.load(a.ID)
+	source, e := u.lib.source(a, nil)
 	if !u.fail(e) {
-		u.edit = newPhoto(a, im)
+		u.edit = newPhoto(a, source.src)
 	}
 }
